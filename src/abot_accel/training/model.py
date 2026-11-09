@@ -56,8 +56,8 @@ def load_finetuned_model(weights, plan, *, device="cuda", paged_force_fp32=False
         network_class=CompressedABot, local_window_frames=meta["local_window_frames"],
         max_frames=meta["max_frames"], enable_confidence=confidence,
         use_paged_kv=True, infer_mode="stream",
-        paged_force_fp32=paged_force_fp32,
     )
+    model.paged_force_fp32 = bool(paged_force_fp32)
     model.configure_compression(plan.cuts, plan.matrices())
     model.prepare_for_training()
     model.load_state_dict(state, strict=True)
