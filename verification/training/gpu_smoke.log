@@ -1,0 +1,43 @@
+Freezing the encoder.
+[Pi3] encoder requires_grad set (freeze done).
+[Pi3] model.ckpt is None — no pretrained file load.
+[ABotReconNetwork] attention=causal-window window_frames=12 position_encoding=rope3d
+[ABotReconNetwork] gate_layers=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35] (elementwise, bias=True, init bias=5.0)
+Freezing the encoder.
+[Pi3] encoder requires_grad set (freeze done).
+[Pi3] model.ckpt is None — no pretrained file load.
+[ABotReconNetwork] attention=causal-window window_frames=12 position_encoding=rope3d
+[ABotReconNetwork] gate_layers=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35] (elementwise, bias=True, init bias=5.0)
+{
+  "real_waymo_batch": [
+    1,
+    3,
+    3,
+    280,
+    504
+  ],
+  "removed": 18,
+  "compensation_gradient_norms": {
+    "compensation.6.special": 0.02756288276880344,
+    "compensation.6.patch": 0.10853177671184577,
+    "compensation.21.special": 0.03850409936769388,
+    "compensation.21.patch": 0.08425087406728116
+  },
+  "encoder_frozen": true,
+  "native_loss": {
+    "local_pts_loss": 0.17534548044204712,
+    "normal_loss": 0.0,
+    "rot_corr_mag_loss": 1.9170902021414804e-07,
+    "rot_corr_smooth_loss": 2.645139147716691e-07,
+    "rot_corr_bias_deg_mean": 0.023836905136704445,
+    "rot_corr_bias_deg_p90": 0.030092554166913033,
+    "rot_corr_bias_deg_max": 0.03165646642446518,
+    "trans_loss": 0.004844433628022671,
+    "rot_loss": 0.0014235724229365587,
+    "camera_pairs": 3.0,
+    "point_loss": 0.17534548044204712,
+    "camera_loss": 0.4858669340610504,
+    "loss": 0.2239321768283844
+  },
+  "checkpoint_reload_bit_exact": true
+}

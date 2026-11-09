@@ -1,0 +1,60 @@
+"""Use ABot's native supervision to fine-tune a structurally pruned network."""
+import argparse
+import json
+from pathlib import Path
+from accelerate.utils import set_seed
+from abot_recon.training.config import load_config
+from abot_recon.training.data import build_train_loaders, build_validation_loaders
+from abot_recon.training.trainer import run_training, _training_accelerator
+from abot_recon.training.checkpoint import latest_complete_checkpoint, is_complete_checkpoint
+from abot_accel.compression.plan import CompressionPlan
+from .model import build_training_model, compression_metadata
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--removed", type=int, choices=(4, 8, 12, 16, 18), default=18)
+    parser.add_argument("--weights-dir", type=Path)
+    parser.add_argument("--check-data", action="store_true", help="Read one native batch per source, no GPU")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
+    plan = CompressionPlan.load(args.removed, args.weights_dir)
+    train_loaders, mixed = build_train_loaders(cfg.data, seed=cfg.data_seed)
+    validation = build_validation_loaders(cfg.data, seed=cfg.data_seed + 10_000) if cfg.validation_enabled else None
+    if args.check_data:
+        for name, loader in train_loaders.items():
+            batch = next(iter(loader))
+            print(json.dumps({"dataset": name, "samples": len(loader.dataset),
+                              "frames": len(batch), "image_shape": list(batch[0]["img"].shape),
+                              "fields": sorted(batch[0])}), flush=True)
+        return
+    accelerator = _training_accelerator(cfg)
+    set_seed(cfg.seed, device_specific=True)
+    if cfg.auto_resume and cfg.resume is None:
+        latest = latest_complete_checkpoint(cfg.output_dir)
+        if latest is not None:
+            cfg.resume = str(latest)
+    meta = compression_metadata(cfg, plan)
+    if cfg.resume:
+        if not is_complete_checkpoint(cfg.resume):
+            raise ValueError(f"Incomplete checkpoint: {cfg.resume}")
+        if json.loads((Path(cfg.resume) / "compression.json").read_text()) != meta:
+            raise ValueError("Resume compression topology/window/capacity mismatch")
+    output = Path(cfg.output_dir)
+    manifest = output / "compression.json"
+    if manifest.exists() and json.loads(manifest.read_text()) != meta:
+        raise ValueError("Choose a separate output_dir for another compression configuration")
+    if accelerator.is_main_process:
+        output.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps(meta, indent=2) + "\n")
+    # Accelerate save hooks run before native atomic checkpoint finalization.
+    # Store topology beside both exported weights, including intermediate epochs.
+    def save_topology(models, weights, output_dir):
+        if accelerator.is_main_process:
+            (Path(output_dir).parent / "compression.json").write_text(json.dumps(meta, indent=2) + "\n")
+    accelerator.register_save_state_pre_hook(save_topology)
+    model = build_training_model(cfg, plan, initialize=not (cfg.resume and cfg.skip_pretrained_when_resume))
+    accelerator.print(f"ABot native supervised fine-tuning: remove {plan.removed}, retain {36-plan.removed}; cuts={plan.cuts}")
+    accelerator.print("Frozen encoder; retained blocks, boundary matrices and prediction heads follow trainable_scope.")
+    return run_training(cfg, model, train_loaders, mixed, validation_loader=validation, accelerator=accelerator)

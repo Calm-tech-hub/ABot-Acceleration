@@ -1,0 +1,23 @@
+{
+  "frames": 32,
+  "warmup": 16,
+  "dense_every": 16,
+  "poses_shape": [
+    32,
+    4,
+    4
+  ],
+  "pose_bytes_sha256": "139b94ce0727d670e88466ab50ecc8af841888d30cdc485c514bb1f4828a3167",
+  "dense_files": [
+    {
+      "file": "000000.npz",
+      "sha256": "683d760d769cb9778400314072f4de26ab930a958630dbd983d1d15a87025182"
+    },
+    {
+      "file": "000016.npz",
+      "sha256": "416c42f93fe053974baf5575560264bd966644529c1fa5b936b8f6c8f09b8a8c"
+    }
+  ],
+  "all_finite": true,
+  "trajectory_png_created": true
+}

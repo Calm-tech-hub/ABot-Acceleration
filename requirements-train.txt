@@ -1,0 +1,8 @@
+# Install into an existing working ABot inference environment; do not replace CUDA/PyTorch.
+accelerate==1.2.1
+omegaconf>=2.3,<3
+opencv-python-headless>=4.8,<5
+h5py>=3.8
+scipy>=1.10
+safetensors>=0.4.3
+tqdm>=4.66

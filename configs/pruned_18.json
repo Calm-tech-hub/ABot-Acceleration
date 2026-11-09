@@ -1,0 +1,17 @@
+{
+  "variant": "b18_c03_typed",
+  "removed": 18,
+  "cuts": [
+    [
+      3,
+      6
+    ],
+    [
+      8,
+      21
+    ]
+  ],
+  "kind": "typed",
+  "base_weights": "base/abot_recon.safetensors",
+  "compensation_weights": "pruned_18/compensation.safetensors"
+}

@@ -1,0 +1,53 @@
+from pathlib import Path
+import torch
+from abot_recon.checkpoint import checkpoint_has_prefix, load_model_checkpoint
+from abot_recon.model import build_released_network
+from abot_accel.compression.network import CompressedABot
+
+
+def build_training_model(cfg, plan, *, initialize=True, flex=True):
+    confidence = checkpoint_has_prefix(cfg.pretrained, ("conf_decoder.", "conf_head."))
+    if cfg.enable_confidence and not confidence:
+        raise ValueError("Confidence supervision requires pretrained confidence weights")
+    model = build_released_network(
+        network_class=CompressedABot,
+        local_window_frames=cfg.local_window_frames, max_frames=cfg.max_frames,
+        enable_confidence=confidence, use_paged_kv=False, infer_mode="full",
+        use_chunk_flex_attention=flex, use_chunk_flex_compile=flex,
+    )
+    if initialize:
+        load_model_checkpoint(model, cfg.pretrained)
+    model.configure_compression(plan.cuts, plan.matrices())
+    model.prepare_for_training()
+    return model
+
+
+def compression_metadata(cfg, plan):
+    return {"version": 1, "removed": plan.removed, "cuts": [list(c) for c in plan.cuts],
+            "patch_start": 5, "trainable_compensation": True,
+            "local_window_frames": cfg.local_window_frames, "max_frames": cfg.max_frames}
+
+
+def read_checkpoint_metadata(weights):
+    import json
+    path = Path(weights).parent / "compression.json"
+    return json.loads(path.read_text())
+
+
+def load_finetuned_model(weights, plan, *, device="cuda"):
+    """Load native trainer exports strictly; no untrained/deleted parameters remain."""
+    from safetensors.torch import load_file
+    meta = read_checkpoint_metadata(weights)
+    if meta["removed"] != plan.removed or meta["cuts"] != [list(c) for c in plan.cuts]:
+        raise ValueError("Checkpoint compression topology differs from --removed")
+    state = load_file(str(weights), device="cpu")
+    confidence = any(k.startswith("conf_head.") for k in state)
+    model = build_released_network(
+        network_class=CompressedABot, local_window_frames=meta["local_window_frames"],
+        max_frames=meta["max_frames"], enable_confidence=confidence,
+        use_paged_kv=True, infer_mode="stream",
+    )
+    model.configure_compression(plan.cuts, plan.matrices())
+    model.prepare_for_training()
+    model.load_state_dict(state, strict=True)
+    return model.to(device).eval()
