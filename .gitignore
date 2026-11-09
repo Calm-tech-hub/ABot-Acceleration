@@ -8,3 +8,4 @@ outputs/
 .cache/
 scripts/local_env.sh
 verification/*.npz
+release-download/
