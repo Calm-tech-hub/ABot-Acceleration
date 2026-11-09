@@ -33,6 +33,7 @@ def build_released_network(
     max_frames: int = 22_000,
     enable_confidence: bool = False,
     use_paged_kv: bool = False,
+    paged_force_fp32: bool = False,
     infer_mode: str = "full",
     use_chunk_flex_attention: bool = False,
     use_chunk_flex_compile: bool = False,
@@ -60,7 +61,7 @@ def build_released_network(
         ckpt=None,
         use_paged_kv=use_paged_kv,
         paged_max_total_frames=max_frames,
-        paged_force_fp32=False,
+        paged_force_fp32=paged_force_fp32,
         global_pos_encoding="rope3d",
         rope3d_config={
             "theta": 10_000.0,
