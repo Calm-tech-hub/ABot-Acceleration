@@ -5,7 +5,7 @@ from abot_recon.model import build_released_network
 from abot_accel.compression.network import CompressedABot
 
 
-def build_training_model(cfg, plan, *, initialize=True, flex=True):
+def build_training_model(cfg, plan, *, initialize=True, flex=True, progress=None):
     confidence = checkpoint_has_prefix(cfg.pretrained, ("conf_decoder.", "conf_head."))
     if cfg.enable_confidence and not confidence:
         raise ValueError("Confidence supervision requires pretrained confidence weights")
@@ -15,10 +15,20 @@ def build_training_model(cfg, plan, *, initialize=True, flex=True):
         enable_confidence=confidence, use_paged_kv=False, infer_mode="full",
         use_chunk_flex_attention=flex, use_chunk_flex_compile=flex,
     )
+    if progress is not None:
+        progress("模型结构构建完成")
     if initialize:
+        if progress is not None:
+            progress(f"开始读取基础权重：{cfg.pretrained}")
         load_model_checkpoint(model, cfg.pretrained)
+        if progress is not None:
+            progress("基础权重加载完成")
+    if progress is not None:
+        progress(f"开始加载补偿权重：{plan.compensation_weights}")
     model.configure_compression(plan.cuts, plan.matrices())
     model.prepare_for_training()
+    if progress is not None:
+        progress("补偿权重加载及删除层参数释放完成")
     return model
 
 

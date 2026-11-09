@@ -1,6 +1,8 @@
 """Use ABot's native supervision to fine-tune a structurally pruned network."""
 import argparse
 import json
+import os
+import time
 from pathlib import Path
 from accelerate.utils import set_seed
 from abot_recon.training.config import load_config
@@ -18,9 +20,19 @@ def main():
     parser.add_argument("--weights-dir", type=Path)
     parser.add_argument("--check-data", action="store_true", help="Read one native batch per source, no GPU")
     args = parser.parse_args()
+    started = time.monotonic()
+    previous = started
+    def progress(message):
+        nonlocal previous
+        now = time.monotonic()
+        print(f"[准备 rank={os.environ.get('RANK', '0')} "
+              f"累计={now-started:.1f}s 间隔={now-previous:.1f}s] {message}", flush=True)
+        previous = now
+    progress("读取配置和删层方案")
     cfg = load_config(args.config)
     plan = CompressionPlan.load(args.removed, args.weights_dir)
-    train_loaders, mixed = build_train_loaders(cfg.data, seed=cfg.data_seed)
+    train_loaders, mixed = build_train_loaders(cfg.data, seed=cfg.data_seed, progress=progress)
+    progress("训练数据加载器全部就绪；准备验证加载器（如启用）")
     validation = build_validation_loaders(cfg.data, seed=cfg.data_seed + 10_000) if cfg.validation_enabled else None
     if args.check_data:
         for name, loader in train_loaders.items():
@@ -29,7 +41,9 @@ def main():
                               "frames": len(batch), "image_shape": list(batch[0]["img"].shape),
                               "fields": sorted(batch[0])}), flush=True)
         return
+    progress("开始初始化 Accelerate / 分布式通信")
     accelerator = _training_accelerator(cfg)
+    progress(f"分布式初始化完成，共 {accelerator.num_processes} 个进程")
     set_seed(cfg.seed, device_specific=True)
     if cfg.auto_resume and cfg.resume is None:
         latest = latest_complete_checkpoint(cfg.output_dir)
@@ -54,7 +68,9 @@ def main():
         if accelerator.is_main_process:
             (Path(output_dir).parent / "compression.json").write_text(json.dumps(meta, indent=2) + "\n")
     accelerator.register_save_state_pre_hook(save_topology)
-    model = build_training_model(cfg, plan, initialize=not (cfg.resume and cfg.skip_pretrained_when_resume))
+    progress(f"开始构建模型和加载权重；恢复检查点={cfg.resume}")
+    model = build_training_model(cfg, plan, initialize=not (cfg.resume and cfg.skip_pretrained_when_resume), progress=progress)
+    progress("模型准备完成；进入训练器，准备优化器、DDP及首批数据")
     accelerator.print(f"ABot native supervised fine-tuning: remove {plan.removed}, retain {36-plan.removed}; cuts={plan.cuts}")
     accelerator.print("Frozen encoder; retained blocks, boundary matrices and prediction heads follow trainable_scope.")
     return run_training(cfg, model, train_loaders, mixed, validation_loader=validation, accelerator=accelerator)
