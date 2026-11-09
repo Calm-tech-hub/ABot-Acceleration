@@ -1,0 +1,2 @@
+# Add to a working ABot inference environment. Native paged inference also needs FlashInfer.
+evo>=1.30,<2
