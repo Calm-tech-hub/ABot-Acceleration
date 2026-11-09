@@ -16,19 +16,19 @@ def build_training_model(cfg, plan, *, initialize=True, flex=True, progress=None
         use_chunk_flex_attention=flex, use_chunk_flex_compile=flex,
     )
     if progress is not None:
-        progress("模型结构构建完成")
+        progress("Model built")
     if initialize:
         if progress is not None:
-            progress(f"开始读取基础权重：{cfg.pretrained}")
+            progress(f"Loading base: {cfg.pretrained}")
         load_model_checkpoint(model, cfg.pretrained)
         if progress is not None:
-            progress("基础权重加载完成")
+            progress("Base loaded")
     if progress is not None:
-        progress(f"开始加载补偿权重：{plan.compensation_weights}")
+        progress(f"Loading compensation: {plan.compensation_weights}")
     model.configure_compression(plan.cuts, plan.matrices())
     model.prepare_for_training()
     if progress is not None:
-        progress("补偿权重加载及删除层参数释放完成")
+        progress("Compression ready")
     return model
 
 

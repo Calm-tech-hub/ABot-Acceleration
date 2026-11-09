@@ -207,14 +207,14 @@ def build_train_loaders(config: DataConfig, *, seed: int, progress=None):
         if getattr(config, name).weight <= 0:
             continue
         if progress is not None:
-            progress(f"开始初始化数据集 {name}")
+            progress(f"Loading dataset: {name}")
         independent[name] = (
             builders[name](config, seed=seed + offset, training=True)
             if name in builders
             else build_cut3r_dataloader(config, name, seed=seed + offset)
         )
         if progress is not None:
-            progress(f"数据集 {name} 就绪，样本数={len(independent[name].dataset)}")
+            progress(f"Dataset ready: {name}, samples={len(independent[name].dataset)}")
     if not independent:
         raise ValueError("At least one training dataset must have weight > 0")
     empty = [name for name, loader in independent.items() if len(loader) == 0]
