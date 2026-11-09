@@ -22,7 +22,10 @@ from torch import Tensor
 try:
     import flashinfer  # type: ignore
     _FLASHINFER_AVAILABLE = True
-except ImportError:
+except Exception:
+    # FlashInfer can also fail during import when its version expects a newer
+    # PyTorch API.  Treat an unusable optional backend exactly like a missing
+    # one so the explicit force_fp32 SDPA fallback remains available.
     _FLASHINFER_AVAILABLE = False
 
 

@@ -44,7 +44,7 @@ def read_checkpoint_metadata(weights):
     return json.loads(path.read_text())
 
 
-def load_finetuned_model(weights, plan, *, device="cuda"):
+def load_finetuned_model(weights, plan, *, device="cuda", paged_force_fp32=False):
     """Load native trainer exports strictly; no untrained/deleted parameters remain."""
     from safetensors.torch import load_file
     meta = read_checkpoint_metadata(weights)
@@ -56,6 +56,7 @@ def load_finetuned_model(weights, plan, *, device="cuda"):
         network_class=CompressedABot, local_window_frames=meta["local_window_frames"],
         max_frames=meta["max_frames"], enable_confidence=confidence,
         use_paged_kv=True, infer_mode="stream",
+        paged_force_fp32=paged_force_fp32,
     )
     model.configure_compression(plan.cuts, plan.matrices())
     model.prepare_for_training()
