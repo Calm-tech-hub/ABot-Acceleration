@@ -1,0 +1,49 @@
+# Slurm：删除18层模型微调
+
+在集群登录节点激活已验证的共享训练环境，然后执行：
+
+```bash
+cd /starmap/nas/workspace/xwx1555005/ABot-Acceleration-main
+bash cluster/submit_finetune.sh
+```
+
+脚本自动读取当前 Python 的绝对路径，并询问节点数、每节点 GPU 数和时限。
+默认单机4卡、24小时；Account 为 `riemann`，Partition 为 `gpu_A6000_1`。
+每节点申请 GPU 数×6 个 CPU，主机内存采用分区默认值。
+这些默认值是资源申请值，不代表集群必定有足够资源；可通过 `sinfo` 查看。
+
+代码、Python 环境、数据和权重必须在所有计算节点上以相同路径可访问。
+提交前需要放好 `weights/base/abot_recon.safetensors` 和
+`weights/pruned_18/compensation.safetensors`。
+脚本继承激活环境及 CUDA 环境变量，不覆盖 Slurm 的 GPU 可见范围。
+
+每个节点由 srun 启动一个 torchrun，每个 GPU 启动一个训练进程。
+单机和多机使用相同脚本；多机要求节点间能通过分配节点的主机名通信。
+不要在外面再套一层 torchrun，也不需要指定具体节点编号。
+
+## 配置与输出
+
+训练入口：`train.py --config configs/train/finetune_18.yaml --removed 18`。
+当前配置每卡1条32帧片段，梯度累积1次；有效 batch 为参与训练的总GPU数。
+20个epoch，每个800step，每个epoch保存一次；训练中验证关闭。
+
+- 日志：`logs/finetune18-任务编号.out`，包含标准输出和错误。
+- 权重和恢复状态：配置的 `output_dir`，当前为
+  `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix4`。
+- 检查点：`checkpoint-0001` 等，编号表示完成的epoch。
+
+```bash
+squeue -u "$USER"
+tail -f logs/finetune18-12345.out
+sacct -j 12345 --format=JobID,State,Elapsed,ExitCode
+```
+
+sbatch提交后可断开SSH。Ctrl+C退出tail不会停止训练。
+停止任务用 `scancel 12345`；当前没有额外实现信号触发即时保存，
+因此中途停止或超时后只能恢复到最近完整epoch检查点。
+
+配置启用了 `auto_resume`，再次提交会自动恢复输出目录最新完整检查点。
+续训保持原卡数和配置；重新开始一轮实验请换新的 `output_dir`。
+不要同时向同一个输出目录提交两个训练任务。
+
+本脚本只做启动适配，不改变原生训练、损失和断点保存逻辑。
