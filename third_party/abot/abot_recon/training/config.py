@@ -282,7 +282,7 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("data.sequence_consistent_aug_prob must be in [0, 1]")
     if not 0 <= cfg.data.principal_align_skip_prob <= 1:
         raise ValueError("data.principal_align_skip_prob must be in [0, 1]")
-    if cfg.trainable_scope not in {"all", "heads", "rot_correction_only", "compensation_camera"}:
+    if cfg.trainable_scope not in {"all", "heads", "rot_correction_only", "compensation_camera", "compensation_camera_decoder"}:
         raise ValueError("Unknown trainable_scope")
     if cfg.mixed_precision not in {"no", "fp16", "bf16"}:
         raise ValueError("mixed_precision must be no, fp16, or bf16")

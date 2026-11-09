@@ -221,6 +221,8 @@ def configure_trainable_scope(
             enabled = bool(train_confidence)
         elif scope == "compensation_camera":
             enabled = name.startswith(("compensation.", "camera_head."))
+        elif scope == "compensation_camera_decoder":
+            enabled = name.startswith(("compensation.", "camera_head.", "camera_decoder."))
         elif scope == "all":
             enabled = True
         elif scope == "rot_correction_only":
@@ -247,7 +249,7 @@ def build_optimizer(model: torch.nn.Module, cfg: TrainConfig) -> AdamW:
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
-        if name.startswith("compensation.") and cfg.trainable_scope == "compensation_camera":
+        if name.startswith("compensation.") and cfg.trainable_scope in {"compensation_camera", "compensation_camera_decoder"}:
             kind = "compensation"
         elif "rot_correction" in name:
             kind = "corr"

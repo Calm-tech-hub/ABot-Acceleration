@@ -12,7 +12,7 @@ mkdir -p "$project/logs"
 printf 'Python: %s\nConfig: %s\nResources: %s nodes x %s GPUs\n' "$python" "$TRAIN_CONFIG" "$nodes" "$gpus"
 job=$(PROJECT_DIR="$project" TRAIN_PYTHON="$python" GPUS_PER_NODE="$gpus" \
     sbatch --parsable --export=ALL --chdir="$project" \
-    --account=riemann --partition=gpu_A6000_1 \
+    --account=riemann --partition=gpu_A6000_1 --exclude=node108 \
     --nodes="$nodes" --ntasks-per-node=1 --gres="gpu:$gpus" \
     --cpus-per-task="$((gpus * 6))" --time="$time_limit" \
     --output="$project/logs/finetune18-%j.out" \
