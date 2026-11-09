@@ -3,12 +3,13 @@
 set -euo pipefail
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 python=$(type -P python) || { echo 'Activate the training environment first.' >&2; exit 1; }
+export TRAIN_CONFIG=${TRAIN_CONFIG:-configs/train/finetune_18.yaml}
 read -r -p 'Nodes [1]: ' nodes; nodes=${nodes:-1}
 read -r -p 'GPUs per node [4]: ' gpus; gpus=${gpus:-4}
 read -r -p 'Time limit [24:00:00]: ' time_limit; time_limit=${time_limit:-24:00:00}
 [[ "$nodes" =~ ^[1-9][0-9]*$ && "$gpus" =~ ^[1-9][0-9]*$ ]] || { echo 'Counts must be positive integers.' >&2; exit 1; }
 mkdir -p "$project/logs"
-printf 'Python: %s\nConfig: configs/train/finetune_18.yaml\nResources: %s nodes x %s GPUs\n' "$python" "$nodes" "$gpus"
+printf 'Python: %s\nConfig: %s\nResources: %s nodes x %s GPUs\n' "$python" "$TRAIN_CONFIG" "$nodes" "$gpus"
 job=$(PROJECT_DIR="$project" TRAIN_PYTHON="$python" GPUS_PER_NODE="$gpus" \
     sbatch --parsable --export=ALL --chdir="$project" \
     --account=riemann --partition=gpu_A6000_1 \

@@ -226,6 +226,7 @@ class TrainConfig:
     gate_learning_rate: float = 1.0e-6
     corr_learning_rate: float = 1.0e-6
     confidence_learning_rate: float = 1.0e-6
+    compensation_learning_rate: float = 1.0e-6
     weight_decay: float = 5.0e-2
     adam_beta1: float = 0.9
     adam_beta2: float = 0.999
@@ -281,8 +282,8 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("data.sequence_consistent_aug_prob must be in [0, 1]")
     if not 0 <= cfg.data.principal_align_skip_prob <= 1:
         raise ValueError("data.principal_align_skip_prob must be in [0, 1]")
-    if cfg.trainable_scope not in {"all", "heads", "rot_correction_only"}:
-        raise ValueError("trainable_scope must be all, heads, or rot_correction_only")
+    if cfg.trainable_scope not in {"all", "heads", "rot_correction_only", "compensation_camera"}:
+        raise ValueError("Unknown trainable_scope")
     if cfg.mixed_precision not in {"no", "fp16", "bf16"}:
         raise ValueError("mixed_precision must be no, fp16, or bf16")
     if cfg.loss.camera_pair_mode not in {"causal_upper", "dense"}:
@@ -301,6 +302,7 @@ def load_config(path: str | Path) -> TrainConfig:
         "gate_learning_rate",
         "corr_learning_rate",
         "confidence_learning_rate",
+        "compensation_learning_rate",
     ):
         if not math.isfinite(getattr(cfg, name)) or getattr(cfg, name) <= 0:
             raise ValueError(f"{name} must be positive")

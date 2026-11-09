@@ -18,7 +18,12 @@ def training_plan(cfg) -> dict:
     keys = ("epochs", "steps_per_epoch", "gradient_accumulation_steps",
             "onecycle_pct_start", "onecycle_div_factor", "onecycle_final_div_factor",
             "learning_rate", "gate_learning_rate", "corr_learning_rate", "confidence_learning_rate")
-    return {key: getattr(cfg, key) for key in keys}
+    plan = {key: getattr(cfg, key) for key in keys}
+    if cfg.trainable_scope == "compensation_camera":
+        plan.update(trainable_scope=cfg.trainable_scope,
+                    compensation_learning_rate=cfg.compensation_learning_rate,
+                    num_frames=cfg.data.num_frames)
+    return plan
 
 
 def _main_call(accelerator, operation):

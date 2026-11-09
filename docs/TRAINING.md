@@ -109,3 +109,35 @@ ABOT_RECON_NO_TQDM=1 python -u tools/smoke_training.py
 测试产生的临时权重自动清理，只保留小型检查报告。短片段检查证明链路可训练，不证明完整分辨率的显存需求或微调精度收益。
 
 补充原生训练循环/EMA/自动恢复检查：`python -u tools/smoke_native_trainer.py`（两次实际更新，临时完整断点自动清理）。
+# Restricted 128-frame recovery
+
+Activate the cluster environment, then submit:
+
+```bash
+bash cluster/submit_finetune_18_pose128.sh
+```
+
+Choose 1 node and 8 GPUs for an effective batch of 32 sequences. Other GPU
+counts are supported; effective batch = nodes × GPUs/node × 4.
+The config is `configs/train/finetune_18_pose128.yaml`.
+
+Only `compensation.*` and `camera_head.*` are trainable. The latter includes
+the base pose predictor and rotation refiner. All retained backbone blocks,
+camera/point decoders, encoder and confidence modules stay frozen, while
+autograd still propagates through them to the compensation matrices.
+Peak LR is 1e-6 for compensation and 3e-7 for the camera head/refiner.
+No new loss or anchor penalty is added; native GT supervision is retained.
+
+Each epoch has 800 micro-batches and 200 update attempts (accumulation=4).
+Ten epochs give 2000 update attempts; skipped updates reduce the actual count.
+Checkpoints are saved each epoch. EMA and raw weights are both exported.
+Output: `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_pose128`.
+Automatic resume only uses this new directory, not `remove18_mix4`.
+
+128 frames do not enlarge the 12-frame attention window or the 11-frame
+pose-loss pair span. Validation remains disabled until a supported held-out
+split is configured. Evaluate saved checkpoints separately.
+The training path uses activation checkpointing and FlexAttention. Restricted
+parameter updates save optimizer/gradient memory, but gradients through frozen
+layers still require activations. A6000 128-frame peak memory has not yet been
+measured; gradient accumulation cannot fix a single-clip out-of-memory error.

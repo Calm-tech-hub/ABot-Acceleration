@@ -219,6 +219,8 @@ def configure_trainable_scope(
             enabled = False
         elif is_confidence:
             enabled = bool(train_confidence)
+        elif scope == "compensation_camera":
+            enabled = name.startswith(("compensation.", "camera_head."))
         elif scope == "all":
             enabled = True
         elif scope == "rot_correction_only":
@@ -240,11 +242,14 @@ def build_optimizer(model: torch.nn.Module, cfg: TrainConfig) -> AdamW:
         "corr": cfg.corr_learning_rate,
         "confidence": cfg.confidence_learning_rate,
         "other": cfg.learning_rate,
+        "compensation": cfg.compensation_learning_rate,
     }
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
-        if "rot_correction" in name:
+        if name.startswith("compensation.") and cfg.trainable_scope == "compensation_camera":
+            kind = "compensation"
+        elif "rot_correction" in name:
             kind = "corr"
         elif name.startswith(("conf_decoder.", "conf_head.")) or any(
             token in name for token in (".conf_decoder.", ".conf_head.")
@@ -380,6 +385,8 @@ def run_training(
     )
     criterion = criterion or build_criterion(cfg)
     optimizer = build_optimizer(model, cfg)
+    accelerator.print(f"Trainable scope: {cfg.trainable_scope}; parameters: "
+                      f"{sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
     peak_lrs = [group["lr"] for group in optimizer.param_groups]
     scheduler = _build_scheduler(optimizer, cfg, peak_lrs, cfg.epochs * updates_per_epoch)
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, scheduler)
