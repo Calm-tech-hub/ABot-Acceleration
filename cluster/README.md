@@ -47,3 +47,20 @@ sbatch提交后可断开SSH。Ctrl+C退出tail不会停止训练。
 不要同时向同一个输出目录提交两个训练任务。
 
 本脚本只做启动适配，不改变原生训练、损失和断点保存逻辑。
+
+## Seven-dataset remove18 fine-tuning
+
+```bash
+bash cluster/submit_finetune_18_mix7.sh
+```
+
+Uses `configs/train/finetune_18_mix7.yaml`: Waymo / ScanNet / TartanAir / VirtualKITTI2 /
+ScanNet++ / DL3DV / ARKitScenes, weights 1 / 1 / 0.5 / 0.3 / 0.5 / 0.7 / 0.5.
+32 frames, 20 epochs, 800 micro-steps per epoch, accumulation=1, peak LR=1e-6.
+Original DINOv2 remains frozen; retained ABot blocks, compensation and geometric
+heads train under the existing `all` scope. ARKitScenes retains the native
+`camera_only=true` default. No existing configuration is overwritten.
+
+Output: `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7`.
+This initializes from the original ABot + remove18 compensation, not an earlier
+fine-tuned checkpoint. Auto-resume only searches this new output directory.
