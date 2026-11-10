@@ -111,6 +111,19 @@ ABOT_RECON_NO_TQDM=1 python -u tools/smoke_training.py
 补充原生训练循环/EMA/自动恢复检查：`python -u tools/smoke_native_trainer.py`（两次实际更新，临时完整断点自动清理）。
 # Restricted 64-frame recovery
 
+## Continue the original all-scope run
+
+`bash cluster/submit_finetune_18_continue.sh` selects
+`configs/train/finetune_18_continue.yaml`: resume the complete `remove18_mix4/checkpoint-0020`
+checkpoint and train through epoch 50 (30 additional epochs, up to 24,000 updates).
+Keep the original GPU count; frames=32, accumulation=1, all scope, confidence frozen.
+The optimizer and EMA are restored; an explicit new OneCycle schedule peaks at 3e-7.
+Checkpoints 0021–0050 are written to the original `remove18_mix4` output directory.
+The initial resume path is explicit. After an interruption, change `resume` to the
+latest complete checkpoint from this continuation and set `resume_schedule: strict`
+to preserve its schedule. Do not resubmit from 0020 over existing later checkpoints.
+The full cluster checkpoint cannot be verified locally; verify it exists before submission.
+
 Activate the cluster environment, then submit:
 
 ```bash
