@@ -49,10 +49,6 @@ Use at least two allocated GPUs. Existing environment requirements include
 
 ## Sharding and persistence
 
-- Student weight materialization, buffers and gradient reduction remain FP32.
-  Native BF16 autocast still accelerates supported operations. ABot's point/pose
-  heads explicitly disable autocast and must consume FP32 weights. This uses more
-  all-gather bandwidth than BF16 parameter sharding, but preserves native semantics.
 - Student: FSDP1 FULL_SHARD with `use_orig_params=True`, including mixed frozen
   and trainable parameters. No CPU parameter offload.
 - ABot global layers call `stream_chunk_forward` rather than `block.forward`.
@@ -95,17 +91,3 @@ YAML for a short ABot run (e.g. 2 epochs × 4 steps, 4 frames, separate output);
 confirm finite KD/GT/gradients, checkpoint export, resume and evaluation before
 restoring the intended clip length and training duration. GPU memory and speed
 must be measured; adding a teacher can still increase peak memory despite FSDP.
-
-### Additional compatibility audit
-
-- Fixed FP32 compensation operands when FSDP materializes BF16 parameters.
-- Preserved FP32 parameter materialization for native point/pose heads, rather
-  than forcing these numerically sensitive heads into BF16.
-- YAML `distributed_backend: ddp` overrides inherited `ACCELERATE_USE_FSDP`.
-- `python tests/fsdp_cpu_regression.py`: two CPU ranks, BF16 autocast/FP32 head,
-  activation checkpointing, accumulation, online updates vs unsharded reference,
-  and EMA state export followed by further updates.
-- `python tests/checkpoint_cpu_smoke.py`: atomic online/EMA exports, online weight
-  restoration, scheduler/optimizer/EMA resume and the DDP environment override.
-- These CPU regressions passed locally. CUDA/NCCL/FlexAttention and real ABot
-  multi-GPU checkpoint validation still require the cluster smoke test above.
