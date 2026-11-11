@@ -13,10 +13,12 @@ class BoundaryMap(torch.nn.Module):
         self.patch_start = patch_start
 
     def forward(self, hidden):
+        # FSDP may materialize parameters in BF16; both operands must be FP32.
+        # Casts stay in autograd and do not change parameter/shard storage.
         with torch.autocast("cuda", enabled=False):
             return torch.cat((
-                hidden[:, :self.patch_start].float() @ self.special,
-                hidden[:, self.patch_start:].float() @ self.patch,
+                hidden[:, :self.patch_start].float() @ self.special.float(),
+                hidden[:, self.patch_start:].float() @ self.patch.float(),
             ), dim=1).to(hidden.dtype)
 
 
