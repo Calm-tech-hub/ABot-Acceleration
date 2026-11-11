@@ -64,3 +64,13 @@ heads train under the existing `all` scope. ARKitScenes retains the native
 Output: `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7`.
 This initializes from the original ABot + remove18 compensation, not an earlier
 fine-tuned checkpoint. Auto-resume only searches this new output directory.
+
+## 7Scenes 点云评测
+
+```bash
+bash cluster/submit_eval_7scenes.sh
+```
+
+复用原生 ABot 的七条 `seq-01`、Sim(3)+ICP 和 CD/F1 评测，支持原版与删层微调 checkpoint。每条序列一张 GPU，默认最多并行 2 条，可选 1–7。包含节点指定/排除、主机内存申请、SDPA/FlashInfer 选择、逐帧日志及全部成功后的自动汇总。
+
+先准备 RGB 配准深度 `*.depth.proj.png`。完整步骤见 [7Scenes 评测说明](../docs/EVALUATION_7SCENES.md)。原 KITTI/VBR 提交入口不变。

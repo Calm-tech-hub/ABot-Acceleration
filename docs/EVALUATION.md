@@ -84,3 +84,8 @@ Existing nonempty output directories are rejected to avoid mixing runs. This fir
 version does not automatically resume partial evaluations: use a new output directory
 to rerun. Preserve partial outputs for inspection if a job fails. Training can run on
 other allocated GPUs; do not use this quality runner as a concurrent speed benchmark.
+
+## 7Scenes indoor reconstruction
+
+For native CD/F1 evaluation (not ATE/RPE), use `bash cluster/submit_eval_7scenes.sh`.
+See [EVALUATION_7SCENES.md](EVALUATION_7SCENES.md) for data registration, dependencies, checkpoint selection and result paths.
