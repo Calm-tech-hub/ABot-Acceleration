@@ -2,7 +2,7 @@
 feature_kd_weight: 0.0
 feature_kd_teacher: null
 pretrained: weights/base/abot_recon.safetensors
-output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix4
+output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix6
 trainable_scope: all
 # Encoder frozen; confidence heads frozen by native default.
 enable_confidence: false
@@ -27,9 +27,7 @@ data:
   num_frames: 32
   height: 280
   width: 504
-  # Explicitly disable the two sources that default to weight=1.
-  dl3dv:
-    weight: 0
+  # Disable the unused native source that defaults to weight=1.
   tartanground:
     weight: 0
   # Real outdoor backbone (620k sliding starts, sparse LiDAR GT).
@@ -58,6 +56,16 @@ data:
     root: /starmap/nas/dataset/open_source/vkitti/vkitti2/processed_vkitti
     split: null
     weight: 0.3
+    batch_size: 1
+    num_workers: 4
+  scannetpp_seq:
+    root: /starmap/nas184/process_data/processed_scannetpp_v2
+    weight: 0.5
+    batch_size: 1
+    num_workers: 4
+  dl3dv:
+    root: /starmap/nas182/user/xwx1555005/processed_dl3dv_merged/processed_dl3dv_ours
+    weight: 0.7
     batch_size: 1
     num_workers: 4
 # Unspecified augmentation/loss/optimizer fields use native ABot defaults.

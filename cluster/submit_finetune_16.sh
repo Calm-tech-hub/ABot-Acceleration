@@ -1,5 +1,5 @@
 #!/bin/bash
-# Four datasets, remove16, native GT loss, no teacher; single GPU or DDP.
+# Six datasets, remove16, native GT loss, no teacher; single GPU or DDP.
 set -euo pipefail
 export ACCELERATE_USE_FSDP=false ACCELERATE_USE_DEEPSPEED=false
 export TRAIN_REMOVED=16

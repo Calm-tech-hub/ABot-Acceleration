@@ -102,7 +102,7 @@ See [configuration, launch and verification](docs/FEATURE_KD_DDP.md).
 The student uses native single-GPU/DDP training and EMA; the frozen original
 teacher provides only terminal features. There is no FSDP training path.
 
-### 删16层：四数据集原生监督训练
+### 删16层：六数据集原生监督训练
 
 [权重下载与启动说明](docs/FINETUNE_16.md)。运行
 `bash cluster/submit_finetune_16.sh`；仅GT监督，不加载教师。
