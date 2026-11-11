@@ -1,5 +1,5 @@
 #!/bin/bash
-# Seven-dataset GT + terminal-feature KD. Single GPU or torchrun DDP.
+# Six-dataset GT + terminal-feature KD. Single GPU or torchrun DDP.
 set -euo pipefail
 export ACCELERATE_USE_FSDP=false
 export ACCELERATE_USE_DEEPSPEED=false

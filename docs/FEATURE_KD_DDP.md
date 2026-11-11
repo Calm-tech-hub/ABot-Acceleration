@@ -59,8 +59,9 @@ Use `configs/train/finetune_16_feature_kd_ddp.yaml` and:
 bash cluster/submit_finetune_16_feature_kd_ddp.sh
 ```
 
-This uses the **same seven datasets, sampling weights and training settings** as
-remove18 feature KD (not the separate six-dataset GT-only remove16 experiment).
+This uses **six datasets**: Waymo, ScanNet, TartanAir, VirtualKITTI2, ScanNet++
+and DL3DV. ARKitScenes is disabled (`data.arkit.weight: 0`). The remaining
+sampling weights and training settings match remove18 feature KD.
 The launcher explicitly sets `TRAIN_REMOVED=16`. Required initialization files:
 
 ```text
@@ -69,7 +70,7 @@ weights/pruned_16/compensation.safetensors
 ```
 
 It starts from original weights plus remove16 compensation, with no checkpoint
-resume. Output is `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix7_feature_kd_ddp`;
+resume. Output is `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix6_feature_kd_ddp`;
 logs are `logs/finetune16-JOB_ID.out`. All retained backbone layers use activation
 checkpointing. This config does not add CPU EMA or change the feature-loss implementation.
 

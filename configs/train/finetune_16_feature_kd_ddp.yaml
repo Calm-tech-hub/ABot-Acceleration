@@ -6,7 +6,7 @@ feature_kd_teacher: weights/base/abot_recon.safetensors
 feature_kd_weight: 0.1  # Initial trial value, not an experimentally tuned optimum.
 student_init: null
 pretrained: weights/base/abot_recon.safetensors
-output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix7_feature_kd_ddp
+output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix6_feature_kd_ddp
 trainable_scope: all
 # Encoder frozen; confidence heads frozen by native default.
 enable_confidence: false
@@ -26,7 +26,7 @@ auto_resume: false
 ema_enabled: true
 # Native online validation requires a prepared TartanGround held-out split; not available here.
 validation_enabled: false
-# Seven-dataset mix: real/synthetic, indoor/outdoor. Relative sampling weights.
+# Six-dataset mix: real/synthetic, indoor/outdoor. Relative sampling weights.
 data:
   num_frames: 32
   height: 280
@@ -69,9 +69,5 @@ data:
     batch_size: 1
     num_workers: 4
   arkit:
-    root: /starmap/nas184/process_data/processed_arkitscenes
-    camera_only: true
-    weight: 0.5
-    batch_size: 1
-    num_workers: 4
+    weight: 0
 # Other sampling, supervision and augmentation options use native defaults.
