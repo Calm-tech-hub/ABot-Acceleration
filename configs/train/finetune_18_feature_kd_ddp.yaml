@@ -1,13 +1,12 @@
 # Original teacher; native GT + terminal feature matching. Independent output directory.
 # Set student_init to an exported compressed checkpoint to start from a fine-tuned student.
 # null starts from base weights + remove18 linear compensation (NOT a prior fine-tune).
-distributed_backend: fsdp
 activation_checkpointing: true
 feature_kd_teacher: weights/base/abot_recon.safetensors
 feature_kd_weight: 0.1  # Initial trial value, not an experimentally tuned optimum.
 student_init: null
 pretrained: weights/base/abot_recon.safetensors
-output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7_feature_kd_fsdp
+output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7_feature_kd_ddp
 trainable_scope: all
 # Encoder frozen; confidence heads frozen by native default.
 enable_confidence: false
@@ -22,7 +21,8 @@ mixed_precision: bf16
 local_window_frames: 12
 max_frames: 22000
 checkpoint_every_epochs: 1
-auto_resume: true
+resume: null
+auto_resume: false
 ema_enabled: true
 # Native online validation requires a prepared TartanGround held-out split; not available here.
 validation_enabled: false

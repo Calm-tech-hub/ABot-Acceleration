@@ -88,12 +88,7 @@ def _training_accelerator(cfg, accelerator=None):
         num_steps=cfg.gradient_accumulation_steps, sync_with_dataloader=False,
     )
     if accelerator is None:
-        fsdp_plugin = None
-        if cfg.distributed_backend == "fsdp":
-            from abot_accel.training.sharding import make_fsdp_plugin
-            fsdp_plugin = make_fsdp_plugin()
         accelerator = Accelerator(
-            fsdp_plugin=fsdp_plugin,
             gradient_accumulation_plugin=plugin, mixed_precision=cfg.mixed_precision,
             step_scheduler_with_optimizer=False,
         )
@@ -101,8 +96,6 @@ def _training_accelerator(cfg, accelerator=None):
         # Mixed inner loaders must not flush partially accumulated updates.
         accelerator.gradient_state = GradientState(plugin)
         accelerator.step_scheduler_with_optimizer = False
-    if cfg.distributed_backend == "fsdp" and str(accelerator.distributed_type.value) != "FSDP":
-        raise RuntimeError("FSDP requires a multi-GPU torchrun launch; use ddp for single-device tests")
     accelerator.step = 0  # load_state restores the saved counter on resume.
     return accelerator
 
@@ -171,11 +164,6 @@ def _resume_training(accelerator, optimizer, scheduler, cfg, peak_lrs):
     if not is_complete_checkpoint(resume):
         raise ValueError(f"Incomplete training checkpoint: {resume}")
     metadata = json.loads((resume / "training_metadata.json").read_text())
-    saved_backend = metadata.get("config", {}).get("distributed_backend", "ddp")
-    if saved_backend != cfg.distributed_backend:
-        raise ValueError("Changing DDP/FSDP requires student_init weights, not resume")
-    if cfg.distributed_backend == "fsdp" and metadata["world_size"] != accelerator.num_processes:
-        raise ValueError("Shard EMA resume requires the same world size; use student_init otherwise")
     if metadata.get("world_size", accelerator.num_processes) != accelerator.num_processes:
         accelerator.print("[RESUME] world size changed; this is not an exact RNG/data replay")
     epoch = int(metadata["completed_epoch"])
@@ -415,24 +403,20 @@ def run_training(
     validation_loaders = {
         name: accelerator.prepare(loader) for name, loader in validation_loaders.items()
     }
-    raw_model = model if cfg.distributed_backend == "fsdp" else accelerator.unwrap_model(model)
+    raw_model = accelerator.unwrap_model(model)
     start_epoch, optimizer_step = 0, 0
     if cfg.resume:
         start_epoch, optimizer_step = _resume_training(
             accelerator, optimizer, scheduler, cfg, peak_lrs,
         )
     # Initialize from restored online weights, never from the pre-resume model.
-    ema_class = ModelEMA
-    if cfg.distributed_backend == "fsdp":
-        from abot_accel.training.sharding import ShardEMA
-        ema_class = ShardEMA
     ema = (
-        ema_class(raw_model, decay=cfg.ema_decay, trainable_only=cfg.ema_trainable_only)
+        ModelEMA(raw_model, decay=cfg.ema_decay, trainable_only=cfg.ema_trainable_only)
         if cfg.ema_enabled
         else None
     )
     if cfg.resume and ema is not None:
-        ema_path = Path(cfg.resume) / (f"ema_rank{accelerator.process_index}.pt" if cfg.distributed_backend == "fsdp" else "ema.pt")
+        ema_path = Path(cfg.resume) / "ema.pt"
         if ema_path.is_file():
             ema.load_state_dict(torch.load(ema_path, map_location="cpu", weights_only=False))
         else:
