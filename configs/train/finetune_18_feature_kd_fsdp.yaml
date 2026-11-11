@@ -7,7 +7,7 @@ feature_kd_teacher: weights/base/abot_recon.safetensors
 feature_kd_weight: 0.1  # Initial trial value, not an experimentally tuned optimum.
 student_init: null
 pretrained: weights/base/abot_recon.safetensors
-output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix4_feature_kd_fsdp
+output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7_feature_kd_fsdp
 trainable_scope: all
 # Encoder frozen; confidence heads frozen by native default.
 enable_confidence: false
@@ -26,41 +26,52 @@ auto_resume: true
 ema_enabled: true
 # Native online validation requires a prepared TartanGround held-out split; not available here.
 validation_enabled: false
+# Seven-dataset mix: real/synthetic, indoor/outdoor. Relative sampling weights.
 data:
   num_frames: 32
   height: 280
   width: 504
-  # Explicitly disable the two sources that default to weight=1.
-  dl3dv:
-    weight: 0
+  # This native source defaults to weight=1; keep it explicitly disabled.
   tartanground:
     weight: 0
-  # Real outdoor backbone (620k sliding starts, sparse LiDAR GT).
   waymo:
     root: /starmap/nas182/user/xwx1555005/processed_waymo
     split: null
     weight: 1.0
     batch_size: 1
     num_workers: 4
-  # Real indoor backbone (469k samples, dense GT, valid ~89%).
   scannet:
     root: /starmap/nas184/process_data/processed_scannet
     split: train
-    weight: 1.0
+    weight: 0.8
     batch_size: 1
     num_workers: 4
-  # Synthetic indoor/outdoor diversity (29.2k expanded sequences).
   tartanair:
     root: /starmap/nas/dataset/working/processed_tartanair_1in
     split: null
-    weight: 0.5
+    weight: 0.7
     batch_size: 1
     num_workers: 4
-  # Driving-domain dense synthetic GT (sparse ~51% valid; only ~5 scenes, keep weight low).
   vkitti2:
     root: /starmap/nas/dataset/open_source/vkitti/vkitti2/processed_vkitti
     split: null
     weight: 0.3
     batch_size: 1
     num_workers: 4
-# Unspecified augmentation/loss/optimizer fields use native ABot defaults.
+  scannetpp_seq:
+    root: /starmap/nas184/process_data/processed_scannetpp_v2
+    weight: 0.5
+    batch_size: 1
+    num_workers: 4
+  dl3dv:
+    root: /starmap/nas182/user/xwx1555005/processed_dl3dv_merged/processed_dl3dv_ours
+    weight: 0.7
+    batch_size: 1
+    num_workers: 4
+  arkit:
+    root: /starmap/nas184/process_data/processed_arkitscenes
+    camera_only: true
+    weight: 0.5
+    batch_size: 1
+    num_workers: 4
+# Other sampling, supervision and augmentation options use native defaults.

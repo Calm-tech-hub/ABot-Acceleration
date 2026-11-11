@@ -18,8 +18,13 @@ Console reports total `loss`, unweighted `gt` and unweighted `kd`.
 
 ## Configuration
 
-`configs/train/finetune_18_feature_kd_fsdp.yaml` uses the four-dataset mix, 32-frame
+`configs/train/finetune_18_feature_kd_fsdp.yaml` uses the seven-dataset mix, 32-frame
 clips, a separate output directory, and the original training update scope.
+Sampling weights: Waymo 1.0, ScanNet 0.8, TartanAir 0.7, VirtualKITTI2 0.3,
+ScanNet++ 0.5, DL3DV 0.7, ARKitScenes 0.5. ARKitScenes explicitly uses
+`camera_only: true`; its depth is not used as dense GT. The output directory is
+`/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7_feature_kd_fsdp`.
+
 `feature_kd_weight: 0.1` is an initial trial, **not a validated optimum**.
 Use the same initialization, data settings and schedule for a GT-only control.
 
