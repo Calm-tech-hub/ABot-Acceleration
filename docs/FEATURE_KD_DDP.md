@@ -51,6 +51,28 @@ native EMA. This saves FSDP communication but can use more memory. More GPUs do
 not reduce per-GPU model storage. Measure steady-state time after initial compile
 and peak memory at the intended frame count; no speed or memory fit is guaranteed.
 
+## Remove16 with the same feature-KD settings
+
+Use `configs/train/finetune_16_feature_kd_ddp.yaml` and:
+
+```bash
+bash cluster/submit_finetune_16_feature_kd_ddp.sh
+```
+
+This uses the **same seven datasets, sampling weights and training settings** as
+remove18 feature KD (not the separate six-dataset GT-only remove16 experiment).
+The launcher explicitly sets `TRAIN_REMOVED=16`. Required initialization files:
+
+```text
+weights/base/abot_recon.safetensors
+weights/pruned_16/compensation.safetensors
+```
+
+It starts from original weights plus remove16 compensation, with no checkpoint
+resume. Output is `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix7_feature_kd_ddp`;
+logs are `logs/finetune16-JOB_ID.out`. All retained backbone layers use activation
+checkpointing. This config does not add CPU EMA or change the feature-loss implementation.
+
 ## Checkpoints and compatibility
 
 Native DDP checkpoint/EMA save and resume are restored. Exports remain
