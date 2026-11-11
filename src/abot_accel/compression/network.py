@@ -23,6 +23,15 @@ class BoundaryMap(torch.nn.Module):
 
 
 class CompressedABot(ABotReconNetwork):
+    def set_local_window_frames(self, w: int) -> None:
+        """Update retained temporal attention blocks; removed blocks are Identity."""
+        self.local_window_frames = max(int(w), 1)
+        for block in self.decoder[1::2]:
+            if isinstance(block, torch.nn.Identity):
+                continue
+            if isinstance(block.attn, StreamingFlashAttention):
+                block.attn.local_window_frames = self.local_window_frames
+
     def configure_compression(self, cuts, matrices):
         self.removed_blocks = frozenset(i for a, b in cuts for i in range(a, b + 1))
         if self.removed_blocks & {0, 1, 34, 35}:
