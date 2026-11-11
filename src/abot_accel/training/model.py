@@ -29,6 +29,14 @@ def build_training_model(cfg, plan, *, initialize=True, flex=True, progress=None
     model.prepare_for_training()
     if progress is not None:
         progress("Compression ready")
+    if initialize and cfg.student_init:
+        from safetensors.torch import load_file
+        meta = read_checkpoint_metadata(cfg.student_init)
+        if meta != compression_metadata(cfg, plan):
+            raise ValueError("student_init compression metadata mismatch")
+        model.load_state_dict(load_file(cfg.student_init), strict=True)
+    if cfg.activation_checkpointing:
+        model.num_dec_blk_not_to_checkpoint = 0
     return model
 
 

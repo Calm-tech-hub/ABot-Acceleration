@@ -95,3 +95,7 @@ bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
 ## 删 18 层权重下载
 
 [remove18-weights-v1 Release](https://github.com/Calm-tech-hub/ABot-Acceleration/releases/tag/remove18-weights-v1) 提供基础权重与分 token 线性补偿，共 9 个分片（每片不超过 512 MiB）。这是校准后的 `b18_c03_typed`，不是微调权重。下载、SHA256 校验和合并步骤见 Release，恢复到 `weights/base/` 与 `weights/pruned_18/` 后即可运行 `--removed 18`。
+
+### Optional: terminal-feature distillation + FSDP
+
+See [configuration, launch and verification](docs/FEATURE_KD_FSDP.md). Existing DDP configurations remain unchanged. GPU validation of this new path is still required.

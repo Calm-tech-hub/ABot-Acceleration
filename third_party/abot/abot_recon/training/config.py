@@ -211,6 +211,11 @@ class LossConfig:
 
 @dataclass
 class TrainConfig:
+    distributed_backend: str = "ddp"
+    feature_kd_weight: float = 0.0
+    feature_kd_teacher: str | None = None
+    student_init: str | None = None
+    activation_checkpointing: bool = False
     pretrained: str = "checkpoints/abot_recon.safetensors"
     output_dir: str = "outputs/finetune"
     resume: str | None = None
@@ -257,6 +262,14 @@ class TrainConfig:
 def load_config(path: str | Path) -> TrainConfig:
     merged = OmegaConf.merge(OmegaConf.structured(TrainConfig), OmegaConf.load(path))
     cfg = OmegaConf.to_object(merged)
+    if cfg.distributed_backend not in {"ddp", "fsdp"}:
+        raise ValueError("distributed_backend must be ddp or fsdp")
+    if not math.isfinite(cfg.feature_kd_weight) or cfg.feature_kd_weight < 0:
+        raise ValueError("feature_kd_weight must be finite and nonnegative")
+    if cfg.feature_kd_weight and not cfg.feature_kd_teacher:
+        raise ValueError("feature_kd_teacher must explicitly identify the original teacher")
+    if cfg.distributed_backend == "fsdp" and cfg.validation_enabled:
+        raise ValueError("FSDP: use separate exported-weight evaluation; native stream validation bypasses forward")
     if cfg.resume_schedule not in {"strict", "restart"}:
         raise ValueError("resume_schedule must be strict or restart")
     for name in ("epochs", "steps_per_epoch", "gradient_accumulation_steps",

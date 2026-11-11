@@ -626,6 +626,8 @@ class ABotReconNetwork(Pi3):
         camera_state: Optional[Dict[str, torch.Tensor]] = None,
         long_sequence_parallel: bool = False,
         streaming_inference: bool = False,
+        return_features: bool = False,
+        features_only: bool = False,
     ) -> Dict[str, Any]:
         if causal_global_attn is None:
             causal_global_attn = self.causal_global_attn
@@ -659,6 +661,9 @@ class ABotReconNetwork(Pi3):
             long_sequence_parallel=long_sequence_parallel,
             streaming_inference=streaming_inference,
         )
+
+        if features_only:
+            return {"backbone_features": hidden}
 
         new_ref_hidden: Optional[torch.Tensor] = None
         if self.use_global_points:
@@ -744,6 +749,8 @@ class ABotReconNetwork(Pi3):
             out["ref_hidden"] = new_ref_hidden
         if new_camera_state is not None:
             out["camera_state"] = new_camera_state
+        if return_features:
+            out["backbone_features"] = hidden
         return out
 
     @staticmethod

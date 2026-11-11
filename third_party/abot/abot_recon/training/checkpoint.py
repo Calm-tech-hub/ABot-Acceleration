@@ -23,6 +23,10 @@ def training_plan(cfg) -> dict:
         plan.update(trainable_scope=cfg.trainable_scope,
                     compensation_learning_rate=cfg.compensation_learning_rate,
                     num_frames=cfg.data.num_frames)
+    if cfg.feature_kd_weight or cfg.distributed_backend == "fsdp":
+        plan.update(distributed_backend=cfg.distributed_backend,
+                    feature_kd_weight=cfg.feature_kd_weight,
+                    feature_kd_teacher=cfg.feature_kd_teacher)
     return plan
 
 
@@ -53,13 +57,17 @@ def _check_rank_errors(error):
 def _required_files(folder, world_size=1, ema=False, scaler=False, exports=True):
     state = folder / "trainer_state"
     model = "model.safetensors" if (state / "model.safetensors").is_file() else "pytorch_model.bin"
+    fsdp = (state / "pytorch_model_fsdp.bin").is_file()
+    if fsdp:
+        model = "pytorch_model_fsdp.bin"
     files = ["training_metadata.json", f"trainer_state/{model}",
              "trainer_state/optimizer.bin", "trainer_state/scheduler.bin"]
     files += [f"trainer_state/random_states_{rank}.pkl" for rank in range(world_size)]
     if exports:
         files.append("abot_recon.safetensors")
     if ema:
-        files += ["ema.pt", "abot_recon_ema.safetensors"]
+        files += ([f"ema_rank{rank}.pt" for rank in range(world_size)] if fsdp else ["ema.pt"])
+        files += ["abot_recon_ema.safetensors"]
     if scaler:
         files.append("trainer_state/scaler.pt")
     return files
@@ -136,17 +144,30 @@ def save_checkpoint(accelerator, model, ema, output, epoch, optimizer_step, sche
             error = f"{type(exc).__name__}: {exc}"
         _check_rank_errors(error)
 
-        def finish():
-            def export(name):
-                state = {key: value.detach().cpu().contiguous()
-                         for key, value in accelerator.get_state_dict(model).items()}
-                save_file(state, str(temporary / name))
+        # FSDP state gathering is collective: every rank MUST participate.
+        def export(name):
+            state = accelerator.get_state_dict(model)
+            def write():
+                save_file({key: value.detach().cpu().contiguous() for key, value in state.items()},
+                          str(temporary / name))
+            _main_call(accelerator, write)
 
-            export("abot_recon.safetensors")
-            if ema is not None:
-                torch.save(ema.state_dict(), temporary / "ema.pt")
-                with ema.apply(accelerator.unwrap_model(model)):
-                    export("abot_recon_ema.safetensors")
+        export("abot_recon.safetensors")
+        if ema is not None:
+            fsdp = cfg.distributed_backend == "fsdp"
+            ema_model = model if fsdp else accelerator.unwrap_model(model)
+            error = None
+            try:
+                if fsdp or accelerator.is_main_process:
+                    ema_name = f"ema_rank{accelerator.process_index}.pt" if fsdp else "ema.pt"
+                    torch.save(ema.state_dict(), temporary / ema_name)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+            _check_rank_errors(error)
+            with ema.apply(ema_model):
+                export("abot_recon_ema.safetensors")
+
+        def finish():
             metadata = {"checkpoint_format": 1, "completed_epoch": epoch, "optimizer_step": optimizer_step,
                         "scheduler_step": scheduler.state_dict()["last_epoch"],
                         "training_plan": training_plan(cfg), "config": asdict(cfg),
