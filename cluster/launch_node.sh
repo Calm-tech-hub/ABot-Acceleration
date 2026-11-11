@@ -9,4 +9,4 @@ exec "$TRAIN_PYTHON" -u -m torch.distributed.run \
     --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
     --rdzv_id="$SLURM_JOB_ID" \
     --max_restarts=0 \
-    train.py --config "${TRAIN_CONFIG:-configs/train/finetune_18.yaml}" --removed 18
+    train.py --config "${TRAIN_CONFIG:-configs/train/finetune_18.yaml}" --removed "${TRAIN_REMOVED:-18}"
