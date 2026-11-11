@@ -15,6 +15,17 @@ from abot_recon.training.checkpoint import save_checkpoint, is_complete_checkpoi
 from abot_accel.training.sharding import ShardEMA
 
 
+class SmokeModel(torch.nn.Sequential):
+    def __init__(self):
+        super().__init__(torch.nn.Linear(1024,1024), torch.nn.GELU(), torch.nn.Linear(1024,4))
+
+    def forward(self, x):
+        hidden = self[1](self[0](x))
+        # Mirror the native ABot head boundary, not just a generic AMP network.
+        with torch.autocast(x.device.type, enabled=False):
+            return self[2](hidden.float())
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', required=True)
@@ -23,7 +34,7 @@ def main():
                       mixed_precision='bf16', epochs=2, steps_per_epoch=2)
     accelerator = _training_accelerator(cfg)
     torch.manual_seed(7)
-    model = torch.nn.Sequential(torch.nn.Linear(1024,1024), torch.nn.GELU(), torch.nn.Linear(1024,4))
+    model = SmokeModel()
     model[0].bias.requires_grad_(False)  # exercise mixed frozen/trainable parameters
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=1e-4)
     scheduler = torch.optim.lr_scheduler.OneCycleLR(optimizer,max_lr=1e-4,total_steps=4)

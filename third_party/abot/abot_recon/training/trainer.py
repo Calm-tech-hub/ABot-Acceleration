@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import warnings
 from contextlib import nullcontext
 from dataclasses import asdict
@@ -88,6 +89,8 @@ def _training_accelerator(cfg, accelerator=None):
         num_steps=cfg.gradient_accumulation_steps, sync_with_dataloader=False,
     )
     if accelerator is None:
+        # YAML controls the backend even if the shell inherited an Accelerate flag.
+        os.environ["ACCELERATE_USE_FSDP"] = "true" if cfg.distributed_backend == "fsdp" else "false"
         fsdp_plugin = None
         if cfg.distributed_backend == "fsdp":
             from abot_accel.training.sharding import make_fsdp_plugin
@@ -103,6 +106,8 @@ def _training_accelerator(cfg, accelerator=None):
         accelerator.step_scheduler_with_optimizer = False
     if cfg.distributed_backend == "fsdp" and str(accelerator.distributed_type.value) != "FSDP":
         raise RuntimeError("FSDP requires a multi-GPU torchrun launch; use ddp for single-device tests")
+    if cfg.distributed_backend == "ddp" and accelerator.distributed_type.value == "FSDP":
+        raise RuntimeError("Requested DDP but the initialized Accelerator is FSDP; start a fresh process")
     accelerator.step = 0  # load_state restores the saved counter on resume.
     return accelerator
 
