@@ -1,6 +1,6 @@
 # 7Scenes：原生 ABot 点云评测（集群）
 
-这套入口直接调用 `third_party/abot_eval/mv_recon/eval.py`，原生数据加载、FOV 映射、点云对齐和指标函数均未改写。只适配本项目的压缩模型加载、Slurm 分场景提交与汇总。支持原版 ABot 权重和删 4/8/12/16/18 层的微调 checkpoint；删层拓扑从 `compression.json` 读取。微调权重加载沿用本项目现有方式，因此仍需对应的 `weights/pruned_16/compensation.safetensors` 或 `weights/pruned_18/compensation.safetensors` 初始化结构，随后被 checkpoint 内的训练后参数覆盖；此时不需要再加载原版大权重。
+这套入口直接调用 `third_party/abot_eval/mv_recon/eval.py`，原生数据加载、FOV 映射、点云对齐和指标函数均未改写。只适配本项目的压缩模型加载、Slurm 分场景提交与汇总。支持原版 ABot 权重和删 4/8/12/16/18 层的微调 checkpoint；删层拓扑从 `compression.json` 读取。微调评测直接从完整 EMA/raw 导出加载训练后的补偿矩阵和全部模型参数，无需单独的初始化 compensation 文件，也不需要原版大权重。
 
 ## 数据与口径
 

@@ -53,7 +53,8 @@ bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
 每条选定序列一个 Slurm 数组任务，各申请一张 GPU；模板最多并行 2 条。
 提交前会检查 RGB/pose 并自动计算数组大小。`--dry-run` 不申请 GPU。
 此入口加载原有微调导出的 EMA/raw checkpoint，使用对应 `compression.json`；
-权重及 compensation 文件要求与 KITTI/VBR 相同，见 [EVALUATION.md](EVALUATION.md)。
+补偿矩阵直接从该导出权重加载，无需另放 `weights/pruned_16/compensation.safetensors`
+或原始 ABot 大权重，见 [EVALUATION.md](EVALUATION.md)。
 
 ## 指标与输出
 

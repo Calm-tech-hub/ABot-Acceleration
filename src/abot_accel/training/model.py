@@ -53,12 +53,20 @@ def read_checkpoint_metadata(weights):
 
 
 def load_finetuned_model(weights, plan, *, device="cuda", paged_force_fp32=False):
-    """Load native trainer exports strictly; no untrained/deleted parameters remain."""
+    """Load a complete trainer export, including its trained boundary matrices."""
     from safetensors.torch import load_file
     meta = read_checkpoint_metadata(weights)
     if meta["removed"] != plan.removed or meta["cuts"] != [list(c) for c in plan.cuts]:
         raise ValueError("Checkpoint compression topology differs from --removed")
     state = load_file(str(weights), device="cpu")
+    matrices = {}
+    for _, boundary in plan.cuts:
+        keys = [f"compensation.{boundary}.{kind}" for kind in ("special", "patch")]
+        missing = [key for key in keys if key not in state]
+        if missing:
+            raise ValueError(f"Incomplete fine-tuned checkpoint {weights}: missing {missing}; "
+                             "use the complete EMA/raw trainer export")
+        matrices[boundary] = [state[key] for key in keys]
     confidence = any(k.startswith("conf_head.") for k in state)
     model = build_released_network(
         network_class=CompressedABot, local_window_frames=meta["local_window_frames"],
@@ -66,7 +74,10 @@ def load_finetuned_model(weights, plan, *, device="cuda", paged_force_fp32=False
         use_paged_kv=True, infer_mode="stream",
     )
     model.paged_force_fp32 = bool(paged_force_fp32)
-    model.configure_compression(plan.cuts, plan.matrices())
+    for boundary, values in matrices.items():
+        if any(value.shape != (model.dec_embed_dim, model.dec_embed_dim) for value in values):
+            raise ValueError(f"Invalid checkpoint compensation shape at boundary {boundary}")
+    model.configure_compression(plan.cuts, matrices)
     model.prepare_for_training()
     model.load_state_dict(state, strict=True)
     return model.to(device).eval()

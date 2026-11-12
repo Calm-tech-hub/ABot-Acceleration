@@ -20,10 +20,12 @@ The script requests one GPU via Slurm (`riemann`, `gpu_A6000_1`). Enter:
 This script uses native paged inference, requiring the same FlashInfer and CUDA
 dependencies as the original ABot evaluation. A working training environment alone
 does not establish paged-inference compatibility. It does not silently switch backends.
-Keep `weights/pruned_18/compensation.safetensors` in the repository: the existing
-checkpoint loader initializes topology from it, then **strictly loads and overwrites
-all parameters, including compensation matrices, from the selected fine-tuned export**.
-It does not load the full base checkpoint for this evaluation.
+The fine-tuned export contains the trained compensation matrices. Evaluation builds
+the compressed topology directly from these matrices, then strictly loads the complete
+state dictionary. Only the selected EMA/raw export and its `compression.json` are needed;
+neither the original compensation file nor the full base weights are loaded.
+Missing checkpoint matrices are an error; the loader does not replace them with
+untrained initialization values. Training initialization still uses its original files.
 
 ## Expected data
 

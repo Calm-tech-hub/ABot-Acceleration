@@ -45,8 +45,6 @@ def main():
         plan = CompressionPlan.load(meta['removed'])
         if meta['cuts'] != [list(cut) for cut in plan.cuts]:
             raise ValueError('Checkpoint compression topology does not match the release plan')
-        if not plan.compensation_weights.is_file():
-            raise FileNotFoundError(f'Missing initialization maps: {plan.compensation_weights}')
     if args.check_environment:
         print('Native 7Scenes evaluation dependencies are available.', flush=True)
         return
