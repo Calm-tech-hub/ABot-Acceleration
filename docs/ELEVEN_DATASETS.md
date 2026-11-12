@@ -49,7 +49,9 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 `account/partition/exclude: null` 时使用集群默认值，`python: null` 使用当前已激活解释器。
 无需改旧脚本或输入交互参数。旧提交脚本仍可使用。
 
-默认 32 帧、每卡 1 条序列、累积 1；有效全局 batch 为节点数 × 每节点卡数。
+默认 **4 节点 × 8 卡 = 32 张卡，每卡 batch=1 条序列，全局 batch=32 条序列**，
+`gradient_accumulation_steps: 1`，不做梯度累积。每条序列包含 32 帧，
+因此每次参数更新全局使用 32 条序列、共 1024 张图像。这里的 batch=32 指全局序列数。
 新示例沿用当前 ABot-Acceleration 微调预算和优化参数（20×800，峰值 LR 1e-6），
 没有导入参考仓库的蒸馏、多跨度损失或三阶段调度。12 是注意力窗口长度，不是训练片段长度。
 原生在线验证仍要求独立 TartanGround held-out 数据；示例关闭该验证。

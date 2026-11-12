@@ -15,7 +15,7 @@ enable_confidence: false
 activation_checkpointing: false
 epochs: 20
 steps_per_epoch: 800
-gradient_accumulation_steps: 1
+gradient_accumulation_steps: 1  # No accumulation: global batch = 32 GPUs x 1 sequence/GPU.
 learning_rate: 1.0e-6
 gate_learning_rate: 1.0e-6
 corr_learning_rate: 1.0e-6
@@ -29,8 +29,8 @@ ema_enabled: true
 validation_enabled: false
 # Optional Slurm submission: python cluster/submit_config.py --config-file THIS_FILE
 cluster:
-  nodes: 1
-  gpus_per_node: 4
+  nodes: 4
+  gpus_per_node: 8
   cpus_per_gpu: 6
   time_limit: '24:00:00'
   account: null
