@@ -423,8 +423,8 @@ def run_training(
             accelerator.print("[EMA-RESUME] no EMA state; initialized from restored online weights")
 
     teacher = None
-    if cfg.feature_kd_weight:
-        from abot_accel.training.distillation import build_teacher, feature_loss
+    if cfg.feature_kd_weight or cfg.local_feature_kd_weight:
+        from abot_accel.training.distillation import build_teacher, feature_loss, forward_with_local_kd
         accelerator.print("Loading frozen feature teacher")
         teacher = build_teacher(cfg, accelerator.device)
 
@@ -450,13 +450,17 @@ def run_training(
                 used_lrs = {f"train/lr/{group['group_name']}": group["lr"]
                             for group in optimizer.param_groups}
                 images = torch.stack([view["img"] for view in batch], dim=1)
-                target = None
-                if teacher is not None:
-                    with torch.no_grad(), accelerator.autocast():
-                        target = teacher(images, causal_global_attn=True, long_sequence_parallel=True,
-                                         streaming_inference=False, features_only=True)["backbone_features"]
-                prediction = model(images, causal_global_attn=True, long_sequence_parallel=True,
-                                   streaming_inference=False, return_features=teacher is not None)
+                target = local_kd = None
+                if cfg.local_feature_kd_weight:
+                    prediction, target, local_kd = forward_with_local_kd(
+                        teacher, model, raw_model, images, accelerator)
+                else:
+                    if teacher is not None:
+                        with torch.no_grad(), accelerator.autocast():
+                            target = teacher(images, causal_global_attn=True, long_sequence_parallel=True,
+                                             streaming_inference=False, features_only=True)["backbone_features"]
+                    prediction = model(images, causal_global_attn=True, long_sequence_parallel=True,
+                                       streaming_inference=False, return_features=teacher is not None)
                 features = prediction.pop("backbone_features", None)
                 loss, metrics = criterion(prediction, batch)
                 if teacher is not None:
@@ -464,8 +468,11 @@ def run_training(
                     metrics["gt"] = loss.detach()
                     metrics["kd"] = kd.detach()
                     loss = loss + cfg.feature_kd_weight * kd
+                    if local_kd is not None:
+                        metrics["kd_local"] = local_kd.detach()
+                        loss = loss + cfg.local_feature_kd_weight * local_kd
                     metrics["loss"] = loss.detach()
-                    del target, features, kd
+                    del target, features, kd, local_kd
                 detached_loss = loss.detach()
                 local_nonfinite_loss = not bool(
                     torch.isfinite(detached_loss).all().item()
@@ -567,7 +574,7 @@ def run_training(
                     f"[TRAIN-SKIP] epoch={epoch + 1} step={step_in_epoch + 1} "
                     f"reason={skip_reason}{detail}"
                 )
-            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd") if key in record})
+            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd", "kd_local") if key in record})
             if accelerator.sync_gradients:
                 summary = {f"train/{key}": value
                            for key, value in _mean_metrics(accelerator, window_records).items()}

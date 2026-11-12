@@ -211,6 +211,7 @@ class LossConfig:
 
 @dataclass
 class TrainConfig:
+    local_feature_kd_weight: float = 0.0
     feature_kd_weight: float = 0.0
     feature_kd_teacher: str | None = None
     student_init: str | None = None
@@ -263,7 +264,9 @@ def load_config(path: str | Path) -> TrainConfig:
     cfg = OmegaConf.to_object(merged)
     if not math.isfinite(cfg.feature_kd_weight) or cfg.feature_kd_weight < 0:
         raise ValueError("feature_kd_weight must be finite and nonnegative")
-    if cfg.feature_kd_weight and not cfg.feature_kd_teacher:
+    if not math.isfinite(cfg.local_feature_kd_weight) or cfg.local_feature_kd_weight < 0:
+        raise ValueError("local_feature_kd_weight must be finite and nonnegative")
+    if (cfg.feature_kd_weight or cfg.local_feature_kd_weight) and not cfg.feature_kd_teacher:
         raise ValueError("feature_kd_teacher must explicitly identify the original teacher")
     if cfg.resume_schedule not in {"strict", "restart"}:
         raise ValueError("resume_schedule must be strict or restart")

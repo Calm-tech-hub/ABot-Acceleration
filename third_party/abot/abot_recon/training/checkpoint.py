@@ -22,7 +22,9 @@ def training_plan(cfg) -> dict:
         plan.update(trainable_scope=cfg.trainable_scope,
                     compensation_learning_rate=cfg.compensation_learning_rate,
                     num_frames=cfg.data.num_frames)
-    if cfg.feature_kd_weight:
+    if cfg.local_feature_kd_weight:
+        plan["local_feature_kd_weight"] = cfg.local_feature_kd_weight
+    if cfg.feature_kd_weight or cfg.local_feature_kd_weight:
         plan.update(feature_kd_weight=cfg.feature_kd_weight,
                     feature_kd_teacher=cfg.feature_kd_teacher)
     return plan
