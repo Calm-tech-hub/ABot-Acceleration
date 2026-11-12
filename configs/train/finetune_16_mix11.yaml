@@ -37,6 +37,7 @@ cluster:
   partition: null
   exclude: null
   python: null  # null uses the currently activated Python
+  rendezvous_timeout: 600  # Seconds for fixed-node torchrun startup/store operations.
 data:
   num_frames: 32
   height: 280

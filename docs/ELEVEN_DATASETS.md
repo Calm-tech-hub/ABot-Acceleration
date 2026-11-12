@@ -46,6 +46,7 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 ```
 
 资源写在 `cluster.nodes/gpus_per_node/cpus_per_gpu/time_limit/account/partition/exclude/python`。
+固定节点启动采用 `static` rendezvous；`cluster.rendezvous_timeout` 为启动等待秒数，默认 600。
 `account/partition/exclude: null` 时使用集群默认值，`python: null` 使用当前已激活解释器。
 无需改旧脚本或输入交互参数。旧提交脚本仍可使用。
 

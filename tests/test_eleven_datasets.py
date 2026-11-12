@@ -249,11 +249,13 @@ def test_slurm_uses_yaml_and_discards_old_removal_override(tmp_path, monkeypatch
     cfg = load_config(ROOT / "configs/train/finetune_16_mix11.yaml")
     cfg.cluster.nodes, cfg.cluster.gpus_per_node = 2, 8
     cfg.cluster.python, cfg.cluster.partition = "/env with spaces/bin/python", "gpu"
+    cfg.cluster.rendezvous_timeout = 900
     monkeypatch.setenv("TRAIN_REMOVED", "18")
     command, env = module.submission(tmp_path / "config with spaces.yaml", cfg)
     assert "--nodes=2" in command and "--gres=gpu:8" in command
     assert "--cpus-per-task=48" in command and "--partition=gpu" in command
     assert "--job-name=abot_finetune16" in command
     assert env["TRAIN_PYTHON"] == cfg.cluster.python
+    assert env["TRAIN_RDZV_TIMEOUT"] == "900"
     assert "TRAIN_REMOVED" not in env
     assert env["TRAIN_CONFIG"] == str((tmp_path / "config with spaces.yaml").resolve())

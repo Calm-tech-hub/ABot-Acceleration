@@ -87,3 +87,12 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 该入口使用 YAML 中的 `removed`，不读取旧 `TRAIN_REMOVED` 环境覆盖值。
 原交互式提交脚本仍兼容。接口、采样占比和目标机器预检步骤见
 [11 数据集说明](../docs/ELEVEN_DATASETS.md)。
+
+固定节点训练使用 `static` rendezvous，节点编号取 `SLURM_NODEID`，每节点一个 torchrun。
+`cluster.rendezvous_timeout: 600` 控制启动 TCPStore 等待时间（秒）；旧 YAML 未写时也默认 600。
+每个节点打印 `[launch]`，含主机、节点编号、每节点进程数、协调地址、后端和超时。
+
+若遇到 `torchelastic/assigned_ranks/*` 的 60 秒等待超时，先更新本分支的配置类、
+`submit_config.py`、`train.sbatch` 和 `launch_node.sh` 后重新提交。
+静态启动配置不能修复不通的网络或已退出的节点；若仍失败，应检查完整作业日志的首个异常、
+是否出现全部节点的 `[launch]`，以及各节点是否使用相同环境、卡数和可达的协调地址。

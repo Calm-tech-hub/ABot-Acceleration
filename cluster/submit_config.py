@@ -33,7 +33,8 @@ def submission(config_file, cfg):
     # The YAML owns the removal budget; discard inherited legacy overrides.
     env.pop("TRAIN_REMOVED", None)
     env.update(PROJECT_DIR=str(PROJECT_ROOT), TRAIN_PYTHON=cluster.python or sys.executable,
-               GPUS_PER_NODE=str(cluster.gpus_per_node), TRAIN_CONFIG=str(Path(config_file).resolve()))
+               GPUS_PER_NODE=str(cluster.gpus_per_node), TRAIN_CONFIG=str(Path(config_file).resolve()),
+               TRAIN_RDZV_TIMEOUT=str(cluster.rendezvous_timeout))
     return command, env
 
 

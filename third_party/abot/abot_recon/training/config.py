@@ -241,6 +241,7 @@ class ClusterConfig:
     partition: str | None = None
     exclude: str | None = None
     python: str | None = None
+    rendezvous_timeout: int = 600
 
 
 @dataclass
@@ -304,6 +305,8 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("removed must be one of 4, 8, 12, 16, 18")
     if min(cfg.cluster.nodes, cfg.cluster.gpus_per_node, cfg.cluster.cpus_per_gpu) < 1:
         raise ValueError("cluster node/GPU/CPU counts must be positive")
+    if cfg.cluster.rendezvous_timeout < 1:
+        raise ValueError("cluster.rendezvous_timeout must be positive seconds")
     if not math.isfinite(cfg.feature_kd_weight) or cfg.feature_kd_weight < 0:
         raise ValueError("feature_kd_weight must be finite and nonnegative")
     if cfg.feature_kd_weight and not cfg.feature_kd_teacher:
