@@ -87,10 +87,12 @@ other allocated GPUs; do not use this quality runner as a concurrent speed bench
 
 ## 7Scenes indoor reconstruction
 
-For **ATE / RPE pose-only** evaluation on official test sequences, select `7scenes`
+For **ATE / RPE pose-only** evaluation, select `7scenes`
 in the shared launcher, or submit `configs/eval/7scenes_pose.yaml` with
 `bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml`.
-Only RGB and pose files are required. See [EVALUATION_7SCENES_POSE.md](EVALUATION_7SCENES_POSE.md).
+Only RGB and pose files are required. The YAML template selects all available `seq-*`
+folders without needing `TestSplit.txt`; set `seven_scenes_split: test` for official
+test splits. See [EVALUATION_7SCENES_POSE.md](EVALUATION_7SCENES_POSE.md).
 
 For native CD/F1 evaluation (not ATE/RPE), use `bash cluster/submit_eval_7scenes.sh`.
 See [EVALUATION_7SCENES.md](EVALUATION_7SCENES.md) for data registration, dependencies, checkpoint selection and result paths.

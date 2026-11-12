@@ -8,22 +8,37 @@ VBR_SCENES = ('campus_train0', 'campus_train1', 'ciampino_train1',
 SEVEN_SCENES = ('chess', 'fire', 'heads', 'office', 'pumpkin', 'redkitchen', 'stairs')
 
 
-def seven_scenes_pose(root):
-    """Read official TestSplit RGB/c2w pairs without requiring depth or TSDF."""
+def seven_scenes_pose(root, split_mode='auto'):
+    """Read RGB/c2w pairs from official test splits or available sequence folders."""
+    if split_mode not in ('auto', 'test', 'all'):
+        raise ValueError(f'Unknown 7Scenes split mode: {split_mode}')
+    if split_mode == 'auto':
+        present = [(root / scene / 'TestSplit.txt').is_file() for scene in SEVEN_SCENES]
+        if any(present) and not all(present):
+            raise ValueError('Only some scenes have TestSplit.txt; choose seven_scenes_split=all '
+                             'to evaluate available sequences, or restore all official splits')
+        split_mode = 'test' if all(present) else 'all'
     records = []
     for scene in SEVEN_SCENES:
         split = root / scene / 'TestSplit.txt'
         sequences = []
-        for line in split.read_text().splitlines():
-            line = line.split('#', 1)[0].strip()
-            if not line:
-                continue
-            match = re.fullmatch(r'sequence(\d+)', line)
-            if match is None:
-                raise ValueError(f'{split}: invalid split entry {line!r}')
-            sequences.append(f'seq-{int(match[1]):02d}')
-        if not sequences or len(set(sequences)) != len(sequences):
-            raise ValueError(f'{split}: expected nonempty, unique test sequences')
+        if split_mode == 'test':
+            for line in split.read_text().splitlines():
+                line = line.split('#', 1)[0].strip()
+                if not line:
+                    continue
+                match = re.fullmatch(r'sequence(\d+)', line)
+                if match is None:
+                    raise ValueError(f'{split}: invalid split entry {line!r}')
+                sequences.append(f'seq-{int(match[1]):02d}')
+            if not sequences or len(set(sequences)) != len(sequences):
+                raise ValueError(f'{split}: expected nonempty, unique test sequences')
+        else:
+            scene_root = root / scene
+            sequences = [path.name for path in scene_root.iterdir()
+                         if path.is_dir() and re.fullmatch(r'seq-\d+', path.name)]
+            if not sequences:
+                raise ValueError(f'{scene_root}: no extracted seq-* directories')
         for sequence in sorted(sequences):
             folder = root / scene / sequence
             images = sorted(folder.glob('frame-*.color.png'))
@@ -42,14 +57,17 @@ def seven_scenes_pose(root):
                     raise ValueError(f'{path}: invalid c2w pose; no frames are silently dropped')
                 poses.append(pose)
             records.append(dict(name=f'{scene}_{sequence}', images=images,
-                                gt=np.stack(poses), gt_file=folder, split_file=split))
+                                gt=np.stack(poses), gt_file=folder, split_mode=split_mode,
+                                split_file=split if split_mode == 'test' else None))
     return records
 
 
-def scenes(dataset, root):
+def scenes(dataset, root, *, seven_scenes_split='auto'):
     root = Path(root)
     if dataset == '7scenes':
-        return seven_scenes_pose(root)
+        return seven_scenes_pose(root, seven_scenes_split)
+    if seven_scenes_split != 'auto':
+        raise ValueError('seven_scenes_split applies only to 7scenes')
     if dataset not in ('kitti', 'vbr'):
         raise ValueError(f'Unknown pose dataset: {dataset}')
     names = [f'{i:02d}' for i in range(11)] if dataset == 'kitti' else [s + '_processed_aligned' for s in VBR_SCENES]

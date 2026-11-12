@@ -3,6 +3,7 @@ set -euo pipefail
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 config_file=
 dry_run=0
+seven_scenes_split=auto
 while (( $# )); do
     case "$1" in
         --config-file)
@@ -17,6 +18,7 @@ YAML (requires OmegaConf from the training environment):
 
 checkpoint: "/path/to/training/output/checkpoint-0020"
 dataset: "kitti"  # kitti, vbr or 7scenes
+seven_scenes_split: "auto"  # 7scenes only: auto, test, all
 root: "/path/to/kitti/dataset"
 output: "/path/to/evaluation/kitti_ema"
 weights: "ema"  # ema or raw
@@ -50,7 +52,7 @@ from omegaconf import OmegaConf
 cfg = OmegaConf.to_container(OmegaConf.load(sys.argv[1]), resolve=True)
 if not isinstance(cfg, dict):
     raise ValueError("Evaluation YAML must be a mapping")
-unknown = set(cfg) - {"checkpoint", "dataset", "root", "output", "weights", "backend", "cluster"}
+unknown = set(cfg) - {"checkpoint", "dataset", "root", "output", "weights", "backend", "cluster", "seven_scenes_split"}
 if unknown:
     raise ValueError(f"Unknown evaluation fields: {sorted(unknown)}")
 cluster = cfg.get("cluster", {})
@@ -77,6 +79,7 @@ for key in ("checkpoint", "dataset", "root", "output"):
     emit(key, cfg.get(key), required=True)
 emit("kind", cfg.get("weights", "ema"), required=True)
 emit("backend", cfg.get("backend", "sdpa"), required=True)
+emit("seven_scenes_split", cfg.get("seven_scenes_split", "auto"), required=True)
 emit("account", cluster.get("account"))
 emit("partition", cluster.get("partition"))
 emit("exclude", cluster.get("exclude"))
@@ -103,17 +106,19 @@ fi
 [[ "$dataset" == kitti || "$dataset" == vbr || "$dataset" == 7scenes ]] || { echo 'Choose kitti, vbr or 7scenes.' >&2; exit 1; }
 [[ "$kind" == ema || "$kind" == raw ]] || { echo 'Choose ema or raw.' >&2; exit 1; }
 [[ "$backend" == sdpa || "$backend" == flashinfer ]] || { echo 'Choose sdpa or flashinfer.' >&2; exit 1; }
+[[ "$seven_scenes_split" == auto || "$seven_scenes_split" == test || "$seven_scenes_split" == all ]] || { echo 'Choose seven_scenes_split: auto, test or all.' >&2; exit 1; }
+[[ "$dataset" == 7scenes || "$seven_scenes_split" == auto ]] || { echo 'seven_scenes_split applies only to 7scenes.' >&2; exit 1; }
 for path in "$checkpoint" "$root" "$output"; do
     [[ "$path" == /* ]] || { echo 'Use absolute checkpoint/root/output paths.' >&2; exit 1; }
 done
 [[ -x "$python" ]] || { printf 'Python is not executable: %s\n' "$python" >&2; exit 1; }
 if [[ "$dataset" == 7scenes ]]; then
-    # Derive the array size from the actual official test splits, not seven rooms.
-    scenes=$("$python" - "$project" "$root" <<'PY'
+    # Count exactly the same sequence selection used by the GPU jobs.
+    scenes=$("$python" - "$project" "$root" "$seven_scenes_split" <<'PY'
 import sys
 sys.path.insert(0, str(__import__('pathlib').Path(sys.argv[1]) / 'src'))
 from abot_accel.evaluation.data import scenes
-print(len(scenes('7scenes', sys.argv[2])))
+print(len(scenes('7scenes', sys.argv[2], seven_scenes_split=sys.argv[3])))
 PY
     )
 elif [[ "$dataset" == kitti ]]; then scenes=11; else scenes=7; fi
@@ -123,6 +128,7 @@ if [[ -e "$output" ]]; then
     exit 1
 fi
 args=(--checkpoint "$checkpoint" --dataset "$dataset" --root "$root" --output "$output")
+if [[ "$dataset" == 7scenes ]]; then args+=(--seven-scenes-split "$seven_scenes_split"); fi
 if [[ "$kind" == raw ]]; then args+=(--raw); fi
 if [[ "$backend" == sdpa ]]; then args+=(--fp32-sdpa); fi
 command=(sbatch --parsable --export=ALL --chdir="$project"

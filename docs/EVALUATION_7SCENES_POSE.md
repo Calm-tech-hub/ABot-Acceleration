@@ -8,8 +8,8 @@
 ```text
 7SCENES_ROOT/
   chess/
-    TestSplit.txt             # sequence1 / sequence2 等官方条目
-    TrainSplit.txt
+    TestSplit.txt             # 可选；all 模式不需要
+    TrainSplit.txt            # 位姿评测不读取
     seq-01/
       frame-000000.color.png
       frame-000000.pose.txt    # 4×4 c2w，平移单位 m
@@ -22,10 +22,18 @@
   stairs/
 ```
 
-读取七个场景各自 `TestSplit.txt` 中列出的全部序列。序列必须已解压。
+YAML 的 `seven_scenes_split` 控制序列选择：
+
+- `all`（模板默认）：读取七个场景目录下现有的全部 `seq-*` 子目录，无需划分文件。
+  每个场景若只有 `seq-01`，则共评测七条；若有更多序列，也会全部评测。
+- `test`：严格读取七个场景各自 `TestSplit.txt`，缺失文件则报错。
+- `auto`（CLI 和未填写 YAML 时的默认）：七个场景都有划分文件时使用 `test`；
+  全部没有时使用 `all`；仅部分场景有划分文件则报错，要求显式选择。
+
+所有序列必须已解压。目录发现模式不会自动恢复或推断官方测试划分。
 按帧号读取全部 RGB，stride=1；逐帧匹配同名 `.pose.txt`。
 缺失 pose、非有限 pose、非连续帧号及重复 split 条目会报错，不静默删除帧。
-官方划分下通常为 18 条测试序列、17,000 帧；任务数以实际 split 内容为准。
+`test` 模式的官方划分通常为 18 条测试序列、17,000 帧；`all` 的数量取决于实际目录。
 
 ## 集群提交
 
@@ -34,15 +42,15 @@ YAML 提交还使用训练环境已有的 OmegaConf。
 复制并填写 `configs/eval/7scenes_pose.yaml` 的路径、权重及资源设置，然后执行：
 
 ```bash
-python evaluate.py --dataset 7scenes --root /absolute/path/7scenes \
+python evaluate.py --dataset 7scenes --seven-scenes-split all --root /absolute/path/7scenes \
   --checkpoint /absolute/path/checkpoint-0020 --output /absolute/path/new_results --check-data
 
 bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml --dry-run
 bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
 ```
 
-也可运行 `bash cluster/submit_eval.sh`，交互选择 `7scenes`。
-每条测试序列一个 Slurm 数组任务，各申请一张 GPU；模板最多并行 2 条。
+也可运行 `bash cluster/submit_eval.sh`，交互选择 `7scenes`，使用 `auto` 模式。
+每条选定序列一个 Slurm 数组任务，各申请一张 GPU；模板最多并行 2 条。
 提交前会检查 RGB/pose 并自动计算数组大小。`--dry-run` 不申请 GPU。
 此入口加载原有微调导出的 EMA/raw checkpoint，使用对应 `compression.json`；
 权重及 compensation 文件要求与 KITTI/VBR 相同，见 [EVALUATION.md](EVALUATION.md)。
@@ -55,13 +63,14 @@ bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
 - `ate_m`：对齐后位置 ATE RMSE，单位 m。
 - `rpe_translation_m`：对齐后相邻帧相对位姿的平移 RPE RMSE，单位 m。
 - `rpe_rotation_deg`：对齐后相邻帧旋转 RPE RMSE，单位度。
-- `summary.json` 的 `macro` 是测试序列指标的算术平均，不按帧数加权，
-  也不是先平均场景内序列再平均七个场景。`scenes` 字段沿用共用入口命名，计测试序列数。
+- `summary.json` 的 `macro` 是选定序列指标的算术平均，不按帧数加权，
+  也不是先平均场景内序列再平均七个场景。`scenes` 字段沿用共用入口命名，计序列数。
 
 Slurm 输出在 `scenes/chess_seq-XX/` 等目录中保存原始 `poses.npy` 和 `metrics.json`。
 全部任务成功后生成 `per_scene.csv`、`summary.json`。
-`protocol.json` 记录数据路径、划分文件、帧数、权重和对齐协议。
+`protocol.json` 记录实际选择模式、数据路径、划分文件（all 模式为 null）、帧数、权重和对齐协议。
 输出目录必须是新路径，避免混合不同运行结果。
 
-这是官方测试序列上的连续轨迹评测，不是原始单帧重定位的 5cm/5° 成功率协议。
+这是连续轨迹 ATE/RPE 评测，不是原始单帧重定位的 5cm/5° 成功率协议。
+`all` 模式可能包括官方训练序列，结果不能标为官方 TestSplit 结果。
 CPU 合成数据检查不代表真实 checkpoint 的集群 GPU 精度验证。

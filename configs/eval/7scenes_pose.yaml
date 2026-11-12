@@ -1,6 +1,7 @@
 # Edit these absolute cluster paths, then submit with cluster/submit_eval.sh.
 checkpoint: "/path/to/checkpoint-0020"
 dataset: "7scenes"
+seven_scenes_split: "all"  # Evaluate existing seq-* folders; no TestSplit.txt required.
 root: "/path/to/7scenes"
 output: "/path/to/eval/7scenes_pose_ema"
 weights: "ema"

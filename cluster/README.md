@@ -73,7 +73,7 @@ fine-tuned checkpoint. Auto-resume only searches this new output directory.
 bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
 ```
 
-只读取官方 TestSplit 中的 RGB 和 pose，计算 `ate_m`、`rpe_translation_m`、
+模板设置 `seven_scenes_split: all`，直接读取现有 `seq-*` 中的 RGB 和 pose，无需 TestSplit.txt，计算 `ate_m`、`rpe_translation_m`、
 `rpe_rotation_deg`。每条序列一张 GPU，模板最多并行 2 条，无需深度预处理。
 见 [7Scenes 位姿评测说明](../docs/EVALUATION_7SCENES_POSE.md)。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate checkpoint poses on KITTI, aligned VBR, or official 7Scenes test sequences."""
+"""Evaluate checkpoint poses on KITTI, aligned VBR, or 7Scenes sequences."""
 import argparse
 import csv
 import hashlib
@@ -66,6 +66,8 @@ def main():
     p.add_argument('--checkpoint', type=Path, required=True, help='checkpoint-XXXX directory containing exported weights')
     p.add_argument('--raw', action='store_true', help='Use online weights instead of EMA')
     p.add_argument('--dataset', choices=['kitti', 'vbr', '7scenes'], required=True)
+    p.add_argument('--seven-scenes-split', choices=['auto', 'test', 'all'], default='auto',
+                   help='7Scenes: official TestSplit (test), available seq-* (all), or auto-detect')
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--check-data', action='store_true', help='Check scene/GT counts without loading a model')
@@ -76,7 +78,9 @@ def main():
     p.add_argument('--expected-scenes', type=int,
                    help='Expected number of parallel scene jobs for final aggregation')
     args = p.parse_args()
-    all_records = scenes(args.dataset, args.root)
+    all_records = scenes(args.dataset, args.root, seven_scenes_split=args.seven_scenes_split)
+    if args.dataset == '7scenes':
+        print(f"7Scenes selection: {all_records[0]['split_mode']}; {len(all_records)} sequences", flush=True)
     for r in all_records:
         print(f"{r['name']}: {len(r['images'])} frames", flush=True)
     if args.check_data:
@@ -113,12 +117,15 @@ def main():
                     scenes=[dict(name=r['name'], frames=len(r['images']), first=str(r['images'][0]),
                                  last=str(r['images'][-1]), gt_file=str(r['gt_file'])) for r in all_records])
     if args.dataset == '7scenes':
-        protocol.update(split='official TestSplit.txt per scene',
-                        alignment='one Sim(3) per full test sequence',
-                        aggregate='unweighted test-sequence mean',
+        mode = all_records[0]['split_mode']
+        protocol.update(split=('official TestSplit.txt per scene' if mode == 'test'
+                               else 'all available seq-* directories; not official TestSplit'),
+                        seven_scenes_split=mode,
+                        alignment='one Sim(3) per full sequence',
+                        aggregate='unweighted sequence mean',
                         gt_format='frame-matched *.pose.txt, c2w, translation in meters')
         for entry, record in zip(protocol['scenes'], all_records):
-            entry['split_file'] = str(record['split_file'])
+            entry['split_file'] = str(record['split_file']) if record['split_file'] else None
     if not parallel or args.scene_index == 0:
         (args.output / 'protocol.json').write_text(json.dumps(protocol, indent=2) + '\n')
     print(f'Loading {weights}', flush=True)
