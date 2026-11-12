@@ -6,7 +6,6 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 import re
-import shutil
 import uuid
 
 import torch
@@ -164,7 +163,25 @@ def save_checkpoint(accelerator, model, ema, output, epoch, optimizer_step, sche
                         "required_files": required, "files": files}
             (temporary / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
             if not is_complete_checkpoint(temporary):
-                raise RuntimeError("Saved checkpoint is incomplete; refusing to commit")
+                problems = []
+                for name in required:
+                    path = temporary / name
+                    if not path.is_file():
+                        problems.append(f"missing: {name}")
+                    elif name not in files:
+                        problems.append(f"absent from manifest: {name}")
+                for name, expected_size in files.items():
+                    path = temporary / name
+                    if not path.is_file():
+                        problems.append(f"missing recorded file: {name}")
+                    else:
+                        actual_size = path.stat().st_size
+                        if expected_size <= 0 or actual_size != expected_size:
+                            problems.append(f"invalid size: {name}, "
+                                            f"recorded={expected_size}, actual={actual_size}")
+                detail = "; ".join(problems) or "invalid metadata/manifest; inspect preserved JSON files"
+                raise RuntimeError(f"Saved checkpoint is incomplete: {detail}. "
+                                   f"Files preserved at {temporary}")
             if destination.exists():
                 raise FileExistsError(f"Refusing to overwrite {destination}")
             os.rename(temporary, destination)
@@ -172,5 +189,6 @@ def save_checkpoint(accelerator, model, ema, output, epoch, optimizer_step, sche
         _main_call(accelerator, finish)
     finally:
         if accelerator.is_main_process and temporary.exists():
-            shutil.rmtree(temporary, ignore_errors=True)
+            print(f"[CHECKPOINT-FAILED] Preserved {temporary}; "
+                  "not committed, do not resume without validation.", flush=True)
     return destination
