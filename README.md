@@ -97,6 +97,12 @@ bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
 路径、删层预算、训练参数和可选 Slurm 资源均可写入同一 YAML；该配方仅使用原生 GT 监督。
 完整用法、目录格式与四/六/七源到十一源的采样占比见 [11 数据集说明](docs/ELEVEN_DATASETS.md)。
 
+## 自建视频数据评测
+
+`abot_custom_eval.py` 从实际 RGB、TIFF 深度和 COLMAP 二进制模型生成帧对应清单，
+再加载微调 checkpoint，逐视频执行流式推理，计算 ATE、两项 RPE 和五项点云指标。
+数据预检、依赖及完整运行命令见 [自建数据评测说明](docs/HUAWEI_DATA_EVAL.md)。
+
 ## 删 18 层权重下载
 
 [remove18-weights-v1 Release](https://github.com/Calm-tech-hub/ABot-Acceleration/releases/tag/remove18-weights-v1) 提供基础权重与分 token 线性补偿，共 9 个分片（每片不超过 512 MiB）。这是校准后的 `b18_c03_typed`，不是微调权重。下载、SHA256 校验和合并步骤见 Release，恢复到 `weights/base/` 与 `weights/pruned_18/` 后即可运行 `--removed 18`。
