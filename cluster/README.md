@@ -88,49 +88,26 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 原交互式提交脚本仍兼容。接口、采样占比和目标机器预检步骤见
 [11 数据集说明](../docs/ELEVEN_DATASETS.md)。
 
-固定节点训练使用 `static` rendezvous，节点编号取 `SLURM_NODEID`，每节点一个 torchrun。
-`cluster.rendezvous_timeout: 600` 控制启动 TCPStore 等待时间（秒）；旧 YAML 未写时也默认 600。
-每个节点打印 `[launch]`，含主机、节点编号、每节点进程数、协调地址、后端和超时。
+分布式默认行为已恢复到 main `3bdd61b`：`c10d` rendezvous，每节点一个 torchrun，
+每 GPU 一个 worker。`train.sbatch` 与该 main 版本一致，不默认禁用 IB、不自动指定 NCCL 网卡。
+训练使用原生 `_training_accelerator`，在数据索引后初始化；不额外手动绑定 CUDA，
+不强制设置 `XFORMERS_DISABLED`。`--check-data` 仍可直接在 CPU 检查数据。
 
-若遇到 `torchelastic/assigned_ranks/*` 的 60 秒等待超时，先更新本分支的配置类、
-`submit_config.py`、`train.sbatch` 和 `launch_node.sh` 后重新提交。
-静态启动配置不能修复不通的网络或已退出的节点；若仍失败，应检查完整作业日志的首个异常、
-是否出现全部节点的 `[launch]`，以及各节点是否使用相同环境、卡数和可达的协调地址。
-
-NCCL 网络配置迁入自 [Acc-Recon3R tmp 的 launch_node.sh](https://github.com/Calm-tech-hub/Acc-Recon3R/blob/3ebd33dfd5452e57b657bec6376573594a448747/cluster/launch_node.sh)
-和同提交的 `train.sbatch`：多节点默认 `NCCL_IB_DISABLE=1`、`NCCL_DEBUG=INFO`，
-batch 脚本导出完整节点列表；每个节点按到另一个节点的 IPv4 路由选网卡，
-rank 0 以第二个节点为 peer，避免路由到自身选中 `lo`。自动选择拒绝回环和链路本地地址，
-以 `NCCL_SOCKET_IFNAME="=<网卡>"` 精确匹配并默认使用 `AF_INET`，启动日志打印 peer、IP、源地址和网卡。
-若已有非空 `NCCL_SOCKET_IFNAME`，直接沿用，跳过自动选择。
-
-同一 YAML 可显式配置：
+同一 YAML 保留显式覆盖入口；要沿用 main 的默认行为，请使用：
 
 ```yaml
 cluster:
-  nccl_ib_disable: 1
-  nccl_debug: "INFO"
+  rendezvous_timeout: null
+  nccl_ib_disable: null
+  nccl_debug: null
   nccl_socket_ifname: null
-  nccl_socket_family: "AF_INET"
+  nccl_socket_family: null
   gloo_socket_ifname: null
 ```
 
-这些字段须并入现有 `cluster` 块。非 null 值覆盖提交环境中的同名大写变量；
-null 或旧 YAML 缺省时继承提交环境，再由脚本应用上述 tmp 默认策略。
-`nccl_socket_ifname: null` 且环境没有指定接口时才按路由自动选择，不假设所有节点网卡同名。
-Gloo 网卡仅在明确填写时覆盖，不自动强制使用 NCCL 网卡。
+将这些字段并入已有 `cluster` 块。NCCL/Gloo 的 null 表示继承提交环境；环境未设置时由库选择。
+旧个人 YAML 若仍写 `nccl_ib_disable: 1` 或 `nccl_socket_family: "AF_INET"`，这些显式值仍会生效，
+需改成 null 或删除才能取消旧模板的强制策略。外部环境已设置的 NCCL/Gloo 变量仍会继承，main 也是如此。
+`rendezvous_timeout` 为 null 时不添加额外 torchrun 参数；正整数为用户主动覆盖 c10d join/read 超时秒数。
 
-保留本项目固定节点的 `static` rendezvous 和可配置启动超时；tmp 的蒸馏、阶段调度、
-停止文件及 `latest.pt` 检查未接入当前原生 GT 训练器。实际跨节点 NCCL 仍需在目标集群验证。
-
-训练入口会在加载模型模块前设置 `XFORMERS_DISABLED=1`，避免历史 DINOv2 模块导入
-可选 xformers 时提前探测 CUDA；当前训练使用 SDPA/FlexAttention。
-正式训练在数据索引构建前检查 CUDA 可见卡数，并以 `LOCAL_RANK` 绑定进程内的可见 GPU。
-日志中的 `CUDA startup` 包含 hostname、全局/本地 rank、本地进程数、`CUDA_VISIBLE_DEVICES`、
-PyTorch/CUDA 构建版本和可见卡数；`CUDA bound` 表示设备初始化成功。
-每节点一个 task 启动 8 个 worker 时，该 task 必须能看到至少 8 张 GPU。
-不会重写 Slurm 的 `CUDA_VISIBLE_DEVICES`，也不会把全局 rank 或物理 GPU 编号当成本地设备序号。
-`check_data: true` 和 `--help` 不进行 CUDA 初始化。
-
-若更新后仍报 `device < num_gpus`，请检查最早的 `CUDA startup` 和底层 CUDA 错误；
-这时需要核对实际节点的 GPU 可见性、驱动/环境和 Slurm 资源映射，不能仅靠改变 NCCL 超时处理。
+完整对照、修改来源和未验证范围见 [分布式审计](../docs/MAIN_DISTRIBUTED_AUDIT.md)。

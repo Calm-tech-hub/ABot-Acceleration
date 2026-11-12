@@ -37,11 +37,11 @@ cluster:
   partition: null
   exclude: null
   python: null  # null uses the currently activated Python
-  rendezvous_timeout: 600  # Seconds for fixed-node torchrun startup/store operations.
-  nccl_ib_disable: 1      # tmp branch policy: use TCP instead of IB/RoCE.
-  nccl_debug: "INFO"
-  nccl_socket_ifname: null  # Auto-select per-node NIC from the IPv4 route to a peer.
-  nccl_socket_family: "AF_INET"
+  rendezvous_timeout: null  # Use main's c10d defaults unless explicitly overridden.
+  nccl_ib_disable: null    # Inherit environment; leave transport selection to NCCL.
+  nccl_debug: null
+  nccl_socket_ifname: null  # Inherit environment; leave NIC selection to NCCL.
+  nccl_socket_family: null
   gloo_socket_ifname: null  # Optional explicit override; otherwise inherit environment.
 data:
   num_frames: 32

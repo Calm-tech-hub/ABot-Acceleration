@@ -5,41 +5,8 @@ import os
 import time
 from pathlib import Path
 
-# The released training path uses SDPA/FlexAttention. Optional xformers imports
-# can probe CUDA before Accelerate binds this torchrun worker to its local GPU.
-os.environ["XFORMERS_DISABLED"] = "1"
-
 from abot_recon.training.config import load_config
 from abot_recon.training.data import build_train_loaders, build_validation_loaders
-
-
-def _bind_cuda_device(progress):
-    import socket
-    import torch
-
-    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
-    local_world = int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
-    context = (f"host={socket.gethostname()} rank={os.environ.get('RANK', '0')} "
-               f"local_rank={local_rank} local_world_size={local_world} "
-               f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '<unset>')!r} "
-               f"torch={torch.__version__} cuda_build={torch.version.cuda}")
-    try:
-        devices = torch.cuda.device_count()
-    except Exception as error:
-        raise RuntimeError(f"Cannot enumerate CUDA GPUs: {context}") from error
-    context += f" visible_gpus={devices}"
-    progress(f"CUDA startup: {context}; XFORMERS_DISABLED=1")
-    if local_world < 1 or not 0 <= local_rank < local_world or local_world > devices:
-        raise RuntimeError(
-            f"Invalid CUDA worker mapping: {context}. Each node must expose at least "
-            "gpus_per_node GPUs; LOCAL_RANK indexes the visible GPUs, not physical GPU IDs."
-        )
-    try:
-        torch.cuda.set_device(local_rank)
-        name = torch.cuda.get_device_name(local_rank)
-    except Exception as error:
-        raise RuntimeError(f"CUDA initialization failed before dataset indexing: {context}") from error
-    progress(f"CUDA bound: cuda:{local_rank} ({name})")
 
 
 def build_parser():
@@ -69,8 +36,16 @@ def main(argv=None):
         value = getattr(args, name)
         if value is not None:
             setattr(cfg, name, str(value) if name == "weights_dir" else value)
+    # Normal training follows main: import the model and load its plan before data;
+    # let the native Accelerator initialize distributed training after indexing.
     if not cfg.check_data:
-        _bind_cuda_device(progress)
+        from accelerate.utils import set_seed
+        from abot_recon.training.trainer import run_training, _training_accelerator
+        from abot_recon.training.checkpoint import latest_complete_checkpoint, is_complete_checkpoint
+        from abot_accel.compression.plan import CompressionPlan
+        from .model import build_training_model, compression_metadata
+
+        plan = CompressionPlan.load(cfg.removed, cfg.weights_dir)
     train_loaders, mixed = build_train_loaders(cfg.data, seed=cfg.data_seed, progress=progress)
     weights = {name: getattr(cfg.data, name).weight for name in train_loaders}
     total = sum(weights.values())
@@ -83,13 +58,6 @@ def main(argv=None):
                               "frames": len(batch), "image_shape": list(batch[0]["img"].shape),
                               "fields": sorted(batch[0])}), flush=True)
         return
-    from accelerate.utils import set_seed
-    from abot_recon.training.trainer import run_training, _training_accelerator
-    from abot_recon.training.checkpoint import latest_complete_checkpoint, is_complete_checkpoint
-    from abot_accel.compression.plan import CompressionPlan
-    from .model import build_training_model, compression_metadata
-
-    plan = CompressionPlan.load(cfg.removed, cfg.weights_dir)
     progress("Train loaders ready; preparing validation")
     validation = build_validation_loaders(cfg.data, seed=cfg.data_seed + 10_000) if cfg.validation_enabled else None
     progress("Initializing distributed training")

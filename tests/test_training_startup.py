@@ -1,85 +1,65 @@
-"""CPU regressions for optional imports and per-worker CUDA device mapping."""
-import os
+"""Check that native training keeps main's distributed initialization order."""
 from pathlib import Path
+import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from abot_accel.training.cli import _bind_cuda_device
+from abot_accel.training import cli
+from abot_recon.training.config import TrainConfig
 
 
-def cuda_mapping(monkeypatch, *, rank=3, world=8, count=8):
-    monkeypatch.setenv("RANK", "27")
-    monkeypatch.setenv("LOCAL_RANK", str(rank))
-    monkeypatch.setenv("LOCAL_WORLD_SIZE", str(world))
-    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2,3,4,5,6,7,8,9")
-    monkeypatch.setattr(torch.cuda, "device_count", lambda: count)
+def test_native_accelerator_initializes_after_indexing_without_extra_gpu_binding(tmp_path, monkeypatch):
+    from abot_recon.training import trainer
+    from abot_accel.compression.plan import CompressionPlan
+    events = []
+    cfg = TrainConfig(output_dir=str(tmp_path), validation_enabled=False)
+    cfg.data.dl3dv.weight = 1
+    monkeypatch.setattr(cli, "load_config", lambda path: cfg)
+    def plan(*args):
+        events.append("plan")
+        return SimpleNamespace()
+    monkeypatch.setattr(CompressionPlan, "load", plan)
+    def loaders(*args, **kwargs):
+        events.append("datasets")
+        return {"dl3dv": SimpleNamespace(dataset=[0])}, None
+    monkeypatch.setattr(cli, "build_train_loaders", loaders)
+    def accelerator(*args):
+        events.append("accelerator")
+        raise RuntimeError("stop before real training")
+    monkeypatch.setattr(trainer, "_training_accelerator", accelerator)
+    monkeypatch.setattr(torch.cuda, "set_device", lambda *args: pytest.fail("Extra manual CUDA binding"))
+    mask = os.environ.get("CUDA_VISIBLE_DEVICES")
+    xformers = os.environ.get("XFORMERS_DISABLED")
+    with pytest.raises(RuntimeError, match="stop before real training"):
+        cli.main(["--config-file", "unused.yaml"])
+    assert events == ["plan", "datasets", "accelerator"]
+    assert os.environ.get("CUDA_VISIBLE_DEVICES") == mask
+    assert os.environ.get("XFORMERS_DISABLED") == xformers
 
 
-def test_local_rank_is_a_visible_ordinal_not_global_or_physical_id(monkeypatch):
-    cuda_mapping(monkeypatch)
-    calls, messages = [], []
-    monkeypatch.setattr(torch.cuda, "set_device", calls.append)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda rank: f"GPU {rank}")
-    _bind_cuda_device(messages.append)
-    assert calls == [3]
-    assert os.environ["CUDA_VISIBLE_DEVICES"] == "2,3,4,5,6,7,8,9"
-    assert "local_rank=3" in messages[0] and "visible_gpus=8" in messages[0]
-    assert "cuda:3 (GPU 3)" in messages[1]
-
-
-@pytest.mark.parametrize("rank,world,count", [(0, 8, 0), (7, 8, 4), (8, 8, 8), (-1, 8, 8)])
-def test_invalid_visibility_fails_before_setting_device(monkeypatch, rank, world, count):
-    cuda_mapping(monkeypatch, rank=rank, world=world, count=count)
-    monkeypatch.setattr(torch.cuda, "set_device", lambda rank: pytest.fail("Invalid CUDA mapping used"))
-    with pytest.raises(RuntimeError, match="Invalid CUDA worker mapping") as error:
-        _bind_cuda_device(lambda message: None)
-    assert f"visible_gpus={count}" in str(error.value)
-    assert "CUDA_VISIBLE_DEVICES=" in str(error.value)
-
-
-def test_cuda_initialization_failure_retains_original_error_and_context(monkeypatch):
-    cuda_mapping(monkeypatch)
-    def fail(rank):
-        raise AssertionError("device < num_gpus")
-    monkeypatch.setattr(torch.cuda, "set_device", fail)
-    with pytest.raises(RuntimeError, match="before dataset indexing") as error:
-        _bind_cuda_device(lambda message: None)
-    assert isinstance(error.value.__cause__, AssertionError)
-    assert "local_rank=3" in str(error.value) and "visible_gpus=8" in str(error.value)
-
-
-def test_training_entrypoint_skips_broken_xformers_without_touching_cuda():
+def test_help_and_entrypoint_import_do_not_force_cuda_or_xformers_settings():
     code = r'''
-import importlib.abc
-import os
-from pathlib import Path
-import runpy
-import sys
-import torch
+import os, runpy, sys, torch
 os.environ.pop("XFORMERS_DISABLED", None)
-class RejectXformers(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "xformers" or fullname.startswith("xformers."):
-            raise RuntimeError("xformers import triggered a CUDA probe")
-sys.meta_path.insert(0, RejectXformers())
 def reject_cuda(*args, **kwargs):
-    raise RuntimeError("Import touched CUDA before worker binding")
+    raise RuntimeError("CLI help touched CUDA")
 torch.cuda._lazy_init = reject_cuda
 torch.cuda.get_device_capability = reject_cuda
 runpy.run_path("train.py", run_name="startup_import_test")
-assert os.environ["XFORMERS_DISABLED"] == "1"
-from abot_accel.training.model import build_training_model
-from abot_recon.modeling.pi3.models.dinov2.layers import attention
-assert not attention.XFORMERS_AVAILABLE
+assert "XFORMERS_DISABLED" not in os.environ
+from abot_accel.training.cli import main
+try:
+    main(["--help"])
+except SystemExit as error:
+    assert error.code == 0
 assert not any(name == "xformers" or name.startswith("xformers.") for name in sys.modules)
-print("PASS: training model imports without xformers or CUDA initialization")
 '''
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "PASS:" in result.stdout

@@ -46,8 +46,8 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 ```
 
 资源写在 `cluster.nodes/gpus_per_node/cpus_per_gpu/time_limit/account/partition/exclude/python`。
-固定节点启动采用 `static` rendezvous；`cluster.rendezvous_timeout` 为启动等待秒数，默认 600。
-NCCL 网络策略对齐参考 tmp 分支：多节点默认禁用 IB、使用 INFO 日志，按到 peer 节点的 IPv4 路由自动选网卡。
+分布式默认采用 main 的 `c10d` rendezvous；`cluster.rendezvous_timeout` 默认 null，保留 torchrun 默认超时。
+NCCL 网络策略恢复 main：继承提交环境，环境未配置时由 NCCL 自行选择网卡和传输方式，不默认禁用 IB。
 可在同一 `cluster` 下设置 `nccl_ib_disable/nccl_debug/nccl_socket_ifname/nccl_socket_family/gloo_socket_ifname`；
 非 null 值覆盖环境，null 继承环境。完整规则见 [集群说明](../cluster/README.md)。
 `account/partition/exclude: null` 时使用集群默认值，`python: null` 使用当前已激活解释器。

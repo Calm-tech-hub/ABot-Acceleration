@@ -241,8 +241,9 @@ class ClusterConfig:
     partition: str | None = None
     exclude: str | None = None
     python: str | None = None
-    rendezvous_timeout: int = 600
-    # None inherits the submit environment; multi-node scripts apply tmp defaults.
+    # None preserves main's torchrun defaults; positive values explicitly opt in.
+    rendezvous_timeout: int | None = None
+    # None inherits the submit environment, as main does.
     nccl_ib_disable: int | None = None
     nccl_debug: str | None = None
     nccl_socket_ifname: str | None = None
@@ -311,7 +312,7 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("removed must be one of 4, 8, 12, 16, 18")
     if min(cfg.cluster.nodes, cfg.cluster.gpus_per_node, cfg.cluster.cpus_per_gpu) < 1:
         raise ValueError("cluster node/GPU/CPU counts must be positive")
-    if cfg.cluster.rendezvous_timeout < 1:
+    if cfg.cluster.rendezvous_timeout is not None and cfg.cluster.rendezvous_timeout < 1:
         raise ValueError("cluster.rendezvous_timeout must be positive seconds")
     if cfg.cluster.nccl_ib_disable not in {None, 0, 1}:
         raise ValueError("cluster.nccl_ib_disable must be null, 0 or 1")
