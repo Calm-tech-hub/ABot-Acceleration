@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/Calm-tech-hub/ABot-Acceleration",
+  "commit": "2aefde8b553491ad77e9ce31f1995875de1c2234",
+  "files": {
+    "src/abot_pose_eval/data.py": "610e7070c2da7005766b61b67d76b3689f29ffcda447305393e471211462644b",
+    "src/abot_pose_eval/results.py": "e36293273f9a52f635671e051bab5baf49eeab8f401ca3b93476ef6b0fb4c8ab"
+  }
+}

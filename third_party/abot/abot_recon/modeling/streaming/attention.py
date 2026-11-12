@@ -13,9 +13,6 @@ from torch.nn.functional import scaled_dot_product_attention
 from abot_recon.modeling.pi3.models.layers.attention import FlashAttentionRope, _sdpa_math_ctx
 
 from abot_recon.modeling.streaming.core.chunk_attention import ChunkFlashAttentionRope
-from abot_recon.modeling.streaming.core.flex_attention import (
-    get_compiled_streaming_flex_attention, streaming_flex_attention,
-)
 from abot_recon.modeling.streaming.core.window_mask import streaming_chunk_attention_bias
 
 from abot_recon.modeling.streaming.kv_state import StreamingKVState
@@ -184,9 +181,8 @@ class StreamingFlashAttention(ChunkFlashAttentionRope):
                     f"rope3d freqs len {freqs_g.shape[2]} != tpf {tpf} "
                     f"(pph={pph} ppw={ppw} ps={patch_start_idx})"
                 )
-            rotary = getattr(self, "rotary_impl", apply_rotary_emb)
-            q = rotary(q, freqs_g)
-            k = rotary(k, freqs_g)
+            q = apply_rotary_emb(q, freqs_g)
+            k = apply_rotary_emb(k, freqs_g)
         elif enc == "none":
             pass
         else:
@@ -317,52 +313,26 @@ class StreamingFlashAttention(ChunkFlashAttentionRope):
             pass
 
         dropout_p = self.attn_drop.p if self.training else 0.0
-        use_flex = bool(getattr(self, "use_chunk_flex_attention", False)) and q.is_cuda
-        if use_flex:
-            # Eager FlexAttention in PyTorch 2.6 materializes dense scores even
-            # under no_grad; keep the compiled kernel during validation too.
-            if bool(getattr(self, "use_chunk_flex_compile", False)):
-                flex_module = get_compiled_streaming_flex_attention(
-                    t_past,
-                    t_new,
-                    tpf,
-                    self.num_reference_frames,
-                    self.local_window_frames,
-                    self.num_summary_tokens,
+
+        if cached_streaming_attn_bias is not None:
+            bias_flat = cached_streaming_attn_bias
+            if tuple(bias_flat.shape) != (Lq, Lk):
+                raise ValueError(
+                    f"cached_streaming_attn_bias shape {tuple(bias_flat.shape)} != ({Lq}, {Lk})"
                 )
-                out = flex_module(q, k_flat, v_flat)
-            else:
-                out = streaming_flex_attention(
-                    q,
-                    k_flat,
-                    v_flat,
-                    t_past=t_past,
-                    t_new=t_new,
-                    tokens_per_frame=tpf,
-                    num_reference_frames=self.num_reference_frames,
-                    local_window_frames=self.local_window_frames,
-                    num_summary_tokens=self.num_summary_tokens,
-                )
+            bias = bias_flat.view(1, 1, Lq, Lk)
         else:
-            if cached_streaming_attn_bias is not None:
-                bias_flat = cached_streaming_attn_bias
-                if tuple(bias_flat.shape) != (Lq, Lk):
-                    raise ValueError(
-                        f"cached_streaming_attn_bias shape {tuple(bias_flat.shape)} != ({Lq}, {Lk})"
-                    )
-                bias = bias_flat.view(1, 1, Lq, Lk)
-            else:
-                bias = self.compute_memory_attn_bias(
-                    t_past=t_past,
-                    num_new_frames=t_new,
-                    tokens_per_frame=tpf,
-                    dtype=q.dtype,
-                    device=q.device,
-                ).view(1, 1, Lq, Lk)
-            with _sdpa_math_ctx():
-                out = scaled_dot_product_attention(
-                    q, k_flat, v_flat, attn_mask=bias, dropout_p=dropout_p  # type: ignore[arg-type]
-                )
+            bias = self.compute_memory_attn_bias(
+                t_past=t_past,
+                num_new_frames=t_new,
+                tokens_per_frame=tpf,
+                dtype=q.dtype,
+                device=q.device,
+            ).view(1, 1, Lq, Lk)
+        with _sdpa_math_ctx():
+            out = scaled_dot_product_attention(
+                q, k_flat, v_flat, attn_mask=bias, dropout_p=dropout_p  # type: ignore[arg-type]
+            )
         out = out.transpose(1, 2).reshape(B, seq_len, C)
         out = self._apply_output_gate(x, out)
         out = self.proj(out)

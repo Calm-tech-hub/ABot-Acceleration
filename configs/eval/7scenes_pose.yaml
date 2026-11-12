@@ -1,10 +1,8 @@
-# Edit these absolute cluster paths, then submit with cluster/submit_eval.sh.
-checkpoint: "/path/to/checkpoint-0020"
+checkpoint: "/path/to/official/abot_recon.safetensors"
 dataset: "7scenes"
-seven_scenes_split: "all"  # Evaluate existing seq-* folders; no TestSplit.txt required.
+seven_scenes_split: "all"
 root: "/path/to/7scenes"
-output: "/path/to/eval/7scenes_pose_ema"
-weights: "ema"
+output: "/path/to/eval/official_abot_7scenes"
 backend: "sdpa"
 cluster:
   account: "riemann"

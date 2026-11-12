@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from contextlib import nullcontext
 from itertools import chain
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -95,9 +94,6 @@ class ABotReconNetwork(Pi3):
             )
         self.local_window_frames = int(_lwf)
 
-        self.use_chunk_flex_attention = bool(kwargs.pop("use_chunk_flex_attention", False))
-        self.use_chunk_flex_compile = bool(kwargs.pop("use_chunk_flex_compile", False))
-
         _gate_layers_cfg = kwargs.pop("gate_layers", None) or []
 
         _num_summary = kwargs.pop("num_summary_tokens", 0)
@@ -164,9 +160,6 @@ class ABotReconNetwork(Pi3):
                 global_pos_encoding=self.global_pos_encoding,
                 rope3d_embed=self.rope3d_embed,
             )
-
-            blk.attn.use_chunk_flex_attention = self.use_chunk_flex_attention
-            blk.attn.use_chunk_flex_compile = self.use_chunk_flex_compile
 
         _log_pi3_streaming_attn_mode(
             memory_mode=self.memory_mode,
@@ -351,10 +344,6 @@ class ABotReconNetwork(Pi3):
         h_out = h_out + blk.ls2(blk.mlp(blk.norm2(h_out)))
         return h_out, new_carry
 
-    def _decoder_override(self, index, hidden, batch_frames, tokens_per_frame):
-        """Optional structural replacement; None executes the original block."""
-        return None
-
     def decode(
         self,
         hidden,
@@ -409,11 +398,6 @@ class ABotReconNetwork(Pi3):
         global_blk_idx = 0
 
         for i in range(len(self.decoder)):
-            replacement = self._decoder_override(i, hidden, B * N, hw)
-            if replacement is not None:
-                hidden = replacement
-                global_blk_idx += i % 2
-                continue
             blk = self.decoder[i]
 
             if i % 2 == 0:
@@ -521,11 +505,7 @@ class ABotReconNetwork(Pi3):
                             int(_attn.num_summary_tokens),
                             str(_attn.global_pos_encoding),
                         )
-                        if bool(getattr(_attn, "use_chunk_flex_attention", False)) and h.is_cuda:
-                            _bias_cache.pop("bias", None)
-                            _bias_cache["bias_sig"] = bias_sig
-                            bias_cached = None
-                        elif _bias_cache.get("bias_sig") != bias_sig or "bias" not in _bias_cache:
+                        if _bias_cache.get("bias_sig") != bias_sig or "bias" not in _bias_cache:
                             _bias_cache["bias"] = _attn.compute_streaming_attn_bias(
                                 t_past=t_pst_frames,
                                 num_new_frames=_N,
@@ -626,8 +606,6 @@ class ABotReconNetwork(Pi3):
         camera_state: Optional[Dict[str, torch.Tensor]] = None,
         long_sequence_parallel: bool = False,
         streaming_inference: bool = False,
-        return_features: bool = False,
-        features_only: bool = False,
     ) -> Dict[str, Any]:
         if causal_global_attn is None:
             causal_global_attn = self.causal_global_attn
@@ -661,9 +639,6 @@ class ABotReconNetwork(Pi3):
             long_sequence_parallel=long_sequence_parallel,
             streaming_inference=streaming_inference,
         )
-
-        if features_only:
-            return {"backbone_features": hidden}
 
         new_ref_hidden: Optional[torch.Tensor] = None
         if self.use_global_points:
@@ -749,8 +724,6 @@ class ABotReconNetwork(Pi3):
             out["ref_hidden"] = new_ref_hidden
         if new_camera_state is not None:
             out["camera_state"] = new_camera_state
-        if return_features:
-            out["backbone_features"] = hidden
         return out
 
     @staticmethod
@@ -966,7 +939,7 @@ class ABotReconNetwork(Pi3):
             self._paged_manager.reset()
             return
 
-        self._paged_manager = getattr(self, "paged_manager_factory", PagedKVCacheManager)(
+        self._paged_manager = PagedKVCacheManager(
             num_layers=self.num_global_decoder_blocks,
             tpf=tpf,
             num_heads=num_heads,
@@ -1072,14 +1045,6 @@ class ABotReconNetwork(Pi3):
         fused = torch.cat([final_output[0], final_output[1]], dim=-1)
         return fused, pos
 
-    def _decode_prediction_features(self, hidden, pos):
-        """Default decoder scheduling; optimized runtimes may override this hook."""
-        return (
-            self.point_decoder(hidden, xpos=pos),
-            self.conf_decoder(hidden, xpos=pos) if self.train_conf else None,
-            self.camera_decoder(hidden, xpos=pos),
-        )
-
     def _forward_frame_paged(
         self,
         frame: torch.Tensor,
@@ -1116,7 +1081,9 @@ class ABotReconNetwork(Pi3):
                 new_ref_hidden = ref_hidden
             global_point_hidden = self.global_points_decoder(hidden, context, xpos=pos, ypos=pos)
 
-        point_hidden, conf_hidden, camera_hidden = self._decode_prediction_features(hidden, pos)
+        point_hidden = self.point_decoder(hidden, xpos=pos)
+        conf_hidden = self.conf_decoder(hidden, xpos=pos) if self.train_conf else None
+        camera_hidden = self.camera_decoder(hidden, xpos=pos)
 
         with torch.amp.autocast(device_type="cuda", enabled=False):
             point_hidden = point_hidden.float()
@@ -1309,7 +1276,6 @@ class ABotReconNetwork(Pi3):
         causal_global_attn: Optional[bool] = None,
         output_keys: Optional[Iterable[str]] = None,
         dense_output_indices: Optional[Iterable[int]] = None,
-        interval_timer: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Streaming inference over already-loaded single-frame tensors.
 
@@ -1387,20 +1353,18 @@ class ABotReconNetwork(Pi3):
                 frame_camera_only = camera_only or (
                     dense_indices is not None and t not in dense_indices
                 )
-                timing = interval_timer.measure(1) if interval_timer is not None else nullcontext()
-                with timing:
-                    if frame_camera_only:
-                        pred = self._forward_frame_camera_only(
-                            frame,
-                            frame_idx=t,
-                            ref_hidden=ref_h,
-                            camera_state=camera_state,
-                            use_paged=True,
-                        )
-                    else:
-                        pred = self._forward_frame_paged(
-                            frame, frame_idx=t, ref_hidden=ref_h, camera_state=camera_state
-                        )
+                if frame_camera_only:
+                    pred = self._forward_frame_camera_only(
+                        frame,
+                        frame_idx=t,
+                        ref_hidden=ref_h,
+                        camera_state=camera_state,
+                        use_paged=True,
+                    )
+                else:
+                    pred = self._forward_frame_paged(
+                        frame, frame_idx=t, ref_hidden=ref_h, camera_state=camera_state
+                    )
                 if pred.get("ref_hidden") is not None:
                     ref_h = pred["ref_hidden"]
                 camera_state = pred.get("camera_state", camera_state)
@@ -1443,28 +1407,26 @@ class ABotReconNetwork(Pi3):
             frame_camera_only = camera_only or (
                 dense_indices is not None and frame_index not in dense_indices
             )
-            timing = interval_timer.measure(1) if interval_timer is not None else nullcontext()
-            with timing:
-                if frame_camera_only:
-                    pred = self._forward_frame_camera_only(
-                        frame,
-                        frame_idx=frame_index,
-                        ref_hidden=ref_h,
-                        camera_state=camera_state,
-                        causal_global_attn=causal_global_attn,
-                        past_key_values=carry,
-                        use_paged=False,
-                    )
-                else:
-                    pred = self.forward(
-                        frame,
-                        causal_global_attn=causal_global_attn,
-                        long_sequence_parallel=True,
-                        streaming_inference=True,
-                        past_key_values=carry,
-                        ref_hidden=ref_h,
-                        camera_state=camera_state,
-                    )
+            if frame_camera_only:
+                pred = self._forward_frame_camera_only(
+                    frame,
+                    frame_idx=frame_index,
+                    ref_hidden=ref_h,
+                    camera_state=camera_state,
+                    causal_global_attn=causal_global_attn,
+                    past_key_values=carry,
+                    use_paged=False,
+                )
+            else:
+                pred = self.forward(
+                    frame,
+                    causal_global_attn=causal_global_attn,
+                    long_sequence_parallel=True,
+                    streaming_inference=True,
+                    past_key_values=carry,
+                    ref_hidden=ref_h,
+                    camera_state=camera_state,
+                )
             carry = self._postprocess_stream_carry(
                 detach_carry(pred.get("past_key_values")),
                 spatial_hw=(int(H_img), int(W_img)),

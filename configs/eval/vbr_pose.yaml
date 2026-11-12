@@ -1,0 +1,13 @@
+checkpoint: "/path/to/official/abot_recon.safetensors"
+dataset: "vbr"
+root: "/path/to/aligned_vbr_parent"
+output: "/path/to/eval/official_abot_vbr"
+backend: "sdpa"
+cluster:
+  account: "riemann"
+  partition: "gpu_A6000_1"
+  exclude: "node108,node110,node162,node114"
+  cpus_per_task: 4
+  time_limit: "24:00:00"
+  max_parallel: 2
+  python: null

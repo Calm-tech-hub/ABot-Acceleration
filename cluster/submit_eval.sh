@@ -14,14 +14,13 @@ while (( $# )); do
             cat <<'HELP'
 Usage: bash cluster/submit_eval.sh --config-file /absolute/path/eval.yaml [--dry-run]
 Without --config-file, use the original interactive prompts.
-YAML (requires OmegaConf from the training environment):
+YAML (requires OmegaConf from the inference environment):
 
-checkpoint: "/path/to/training/output/checkpoint-0020"
+checkpoint: "/path/to/official/abot_recon.safetensors"
 dataset: "kitti"  # kitti, vbr or 7scenes
 seven_scenes_split: "auto"  # 7scenes only: auto, test, all
 root: "/path/to/kitti/dataset"
 output: "/path/to/evaluation/kitti_ema"
-weights: "ema"  # ema or raw
 backend: "sdpa"  # sdpa or flashinfer
 cluster:
   account: null
@@ -52,7 +51,7 @@ from omegaconf import OmegaConf
 cfg = OmegaConf.to_container(OmegaConf.load(sys.argv[1]), resolve=True)
 if not isinstance(cfg, dict):
     raise ValueError("Evaluation YAML must be a mapping")
-unknown = set(cfg) - {"checkpoint", "dataset", "root", "output", "weights", "backend", "cluster", "seven_scenes_split"}
+unknown = set(cfg) - {"checkpoint", "dataset", "root", "output", "backend", "cluster", "seven_scenes_split"}
 if unknown:
     raise ValueError(f"Unknown evaluation fields: {sorted(unknown)}")
 cluster = cfg.get("cluster", {})
@@ -77,7 +76,6 @@ def emit(key, value, *, required=False, number=False):
 
 for key in ("checkpoint", "dataset", "root", "output"):
     emit(key, cfg.get(key), required=True)
-emit("kind", cfg.get("weights", "ema"), required=True)
 emit("backend", cfg.get("backend", "sdpa"), required=True)
 emit("seven_scenes_split", cfg.get("seven_scenes_split", "auto"), required=True)
 emit("account", cluster.get("account"))
@@ -95,29 +93,28 @@ PY
         printf -v "$key" '%s' "$value"
     done < "$config_values"
 else
-    read -r -e -p 'Checkpoint directory (absolute path): ' checkpoint
+    read -r -e -p 'Official safetensors file (absolute path): ' checkpoint
     read -r -p 'Dataset [kitti/vbr/7scenes]: ' dataset
     read -r -e -p 'Dataset root (KITTI dataset/, VBR parent, or 7Scenes parent): ' root
     read -r -e -p 'Output directory (new, absolute path): ' output
-    read -r -p 'Weights [ema/raw, default ema]: ' kind; kind=${kind:-ema}
     read -r -p 'Attention backend [sdpa/flashinfer, default sdpa]: ' backend; backend=${backend:-sdpa}
     read -r -p 'Time limit [24:00:00]: ' limit; limit=${limit:-24:00:00}
 fi
 [[ "$dataset" == kitti || "$dataset" == vbr || "$dataset" == 7scenes ]] || { echo 'Choose kitti, vbr or 7scenes.' >&2; exit 1; }
-[[ "$kind" == ema || "$kind" == raw ]] || { echo 'Choose ema or raw.' >&2; exit 1; }
 [[ "$backend" == sdpa || "$backend" == flashinfer ]] || { echo 'Choose sdpa or flashinfer.' >&2; exit 1; }
 [[ "$seven_scenes_split" == auto || "$seven_scenes_split" == test || "$seven_scenes_split" == all ]] || { echo 'Choose seven_scenes_split: auto, test or all.' >&2; exit 1; }
 [[ "$dataset" == 7scenes || "$seven_scenes_split" == auto ]] || { echo 'seven_scenes_split applies only to 7scenes.' >&2; exit 1; }
 for path in "$checkpoint" "$root" "$output"; do
     [[ "$path" == /* ]] || { echo 'Use absolute checkpoint/root/output paths.' >&2; exit 1; }
 done
+[[ -f "$checkpoint" && -r "$checkpoint" && "$checkpoint" == *.safetensors ]] || { echo "Use a readable official .safetensors file: $checkpoint" >&2; exit 1; }
 [[ -x "$python" ]] || { printf 'Python is not executable: %s\n' "$python" >&2; exit 1; }
 if [[ "$dataset" == 7scenes ]]; then
     # Count exactly the same sequence selection used by the GPU jobs.
     scenes=$("$python" - "$project" "$root" "$seven_scenes_split" <<'PY'
 import sys
 sys.path.insert(0, str(__import__('pathlib').Path(sys.argv[1]) / 'src'))
-from abot_accel.evaluation.data import scenes
+from abot_pose_eval.data import scenes
 print(len(scenes('7scenes', sys.argv[2], seven_scenes_split=sys.argv[3])))
 PY
     )
@@ -129,7 +126,6 @@ if [[ -e "$output" ]]; then
 fi
 args=(--checkpoint "$checkpoint" --dataset "$dataset" --root "$root" --output "$output")
 if [[ "$dataset" == 7scenes ]]; then args+=(--seven-scenes-split "$seven_scenes_split"); fi
-if [[ "$kind" == raw ]]; then args+=(--raw); fi
 if [[ "$backend" == sdpa ]]; then args+=(--fp32-sdpa); fi
 command=(sbatch --parsable --export=ALL --chdir="$project"
     --nodes=1 --ntasks=1 --gres=gpu:1 --cpus-per-task="$cpus" --time="$limit"
@@ -140,13 +136,13 @@ if [[ -n "$partition" ]]; then command+=(--partition="$partition"); fi
 if [[ -n "$exclude" ]]; then command+=(--exclude="$exclude"); fi
 command+=("$project/cluster/eval.sbatch" "${args[@]}")
 if (( dry_run )); then
-    printf 'PROJECT_DIR=%q TRAIN_PYTHON=%q SCENE_COUNT=%q ' "$project" "$python" "$scenes"
+    printf 'PROJECT_DIR=%q EVAL_PYTHON=%q SCENE_COUNT=%q ' "$project" "$python" "$scenes"
     printf '%q ' "${command[@]}"
     printf '\n'
     exit 0
 fi
 mkdir -p "$project/logs"
-job=$(PROJECT_DIR="$project" TRAIN_PYTHON="$python" SCENE_COUNT="$scenes" "${command[@]}")
+job=$(PROJECT_DIR="$project" EVAL_PYTHON="$python" SCENE_COUNT="$scenes" "${command[@]}")
 job_id=${job%%;*}
 printf 'Submitted array: %s (%d scenes, concurrency limit %d)\n' "$job_id" "$scenes" "$parallel"
 printf 'Queue: squeue -j %s\nLogs: %s/logs/eval-%s-%s_<scene-index>.out\n' \

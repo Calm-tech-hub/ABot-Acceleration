@@ -23,9 +23,7 @@ try:
     import flashinfer  # type: ignore
     _FLASHINFER_AVAILABLE = True
 except Exception:
-    # FlashInfer can also fail during import when its version expects a newer
-    # PyTorch API.  Treat an unusable optional backend exactly like a missing
-    # one so the explicit force_fp32 SDPA fallback remains available.
+    # An installed but incompatible optional FlashInfer must not block explicit SDPA.
     _FLASHINFER_AVAILABLE = False
 
 

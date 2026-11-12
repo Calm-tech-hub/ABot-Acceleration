@@ -1,2 +1,12 @@
-# Add to a working ABot inference environment. Native paged inference also needs FlashInfer.
+# Add to an existing working ABot/PyTorch inference environment.
+# Upstream tested stack: torch==2.5.1, torchvision==0.20.1 (install matching CUDA builds separately).
+numpy>=1.24
+scipy>=1.10
+Pillow>=9.5
+einops>=0.7
+huggingface-hub>=0.34,<1.0
+omegaconf>=2.3
+safetensors>=0.4
+tqdm>=4.66
 evo>=1.30,<2
+# FlashInfer is optional for backend: sdpa; required for backend: flashinfer.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate checkpoint poses on KITTI, aligned VBR, or 7Scenes sequences."""
+"""Evaluate official ABot-Recon safetensors on KITTI, VBR, or 7Scenes poses."""
 import argparse
 import csv
 import hashlib
@@ -8,13 +8,12 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))
-import abot_accel
+import abot_pose_eval
 import numpy as np
 import torch
 from tqdm import tqdm
-from abot_accel.compression.plan import CompressionPlan
-from abot_accel.evaluation.data import scenes, pose_metrics
-from abot_accel.evaluation.results import publish_summary
+from abot_pose_eval.data import scenes, pose_metrics
+from abot_pose_eval.results import publish_summary
 
 
 @torch.inference_mode()
@@ -70,8 +69,7 @@ def aggregate_parallel(output, dataset, expected):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--checkpoint', type=Path, help='checkpoint-XXXX directory containing exported weights')
-    p.add_argument('--raw', action='store_true', help='Use online weights instead of EMA')
+    p.add_argument('--checkpoint', type=Path, help='Original official ABot-Recon .safetensors file')
     p.add_argument('--dataset', choices=['kitti', 'vbr', '7scenes'], required=True)
     p.add_argument('--seven-scenes-split', choices=['auto', 'test', 'all'], default='auto',
                    help='7Scenes: official TestSplit (test), available seq-* (all), or auto-detect')
@@ -108,7 +106,7 @@ def main():
         print(f"{r['name']}: {len(r['images'])} frames", flush=True)
     if args.check_data:
         return
-    from abot_accel.training.model import load_finetuned_model, read_checkpoint_metadata
+    from abot_pose_eval.runtime import load_official_model, resolve_official_checkpoint
     parallel = args.scene_index is not None
     if parallel:
         if args.expected_scenes != len(all_records):
@@ -118,8 +116,7 @@ def main():
         records = [all_records[args.scene_index]]
     else:
         records = all_records
-    weights = args.checkpoint / ('abot_recon.safetensors' if args.raw else 'abot_recon_ema.safetensors')
-    meta = read_checkpoint_metadata(weights)
+    weights = resolve_official_checkpoint(args.checkpoint)
     if not parallel and args.output.exists() and any(args.output.iterdir()):
         raise ValueError('Choose an empty output directory; existing results are not overwritten')
     args.output.mkdir(parents=True, exist_ok=True)
@@ -132,7 +129,10 @@ def main():
     backend = ('native paged KV visibility with PyTorch FP32 SDPA fallback'
                if args.fp32_sdpa else 'native paged KV with FlashInfer, full heads')
     protocol = dict(weights=str(weights.resolve()),
-                    sha256=digest.hexdigest() if digest is not None else None, compression=meta,
+                    sha256=digest.hexdigest() if digest is not None else None, model='official ABot-Recon',
+                    decoder_blocks=36, local_window_frames=12, max_frames=22000,
+                    loop_closure=False,
+                    official_source=json.loads((abot_pose_eval.VENDOR_ROOT / 'source_manifest.json').read_text())['commit'],
                     dataset=args.dataset, root=str(args.root.resolve()), dtype='bf16',
                     resolution=[280, 504], stride=1, alignment='one Sim(3) per full scene',
                     rpe='adjacent frames, RMSE, after Sim(3)', aggregate='unweighted scene mean',
@@ -152,8 +152,7 @@ def main():
     if not parallel or args.scene_index == 0:
         (args.output / 'protocol.json').write_text(json.dumps(protocol, indent=2) + '\n')
     print(f'Loading {weights}', flush=True)
-    model = load_finetuned_model(weights, CompressionPlan.load(meta['removed']),
-                                 paged_force_fp32=args.fp32_sdpa)
+    model = load_official_model(weights, paged_force_fp32=args.fp32_sdpa)
     rows = []
     for r in records:
         scene_output = args.output / 'scenes' / r['name'] if parallel else args.output

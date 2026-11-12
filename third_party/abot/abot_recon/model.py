@@ -26,56 +26,6 @@ RELATIVE_CAMERA_HEAD = {
 }
 
 
-def build_released_network(
-    *,
-    network_class=None,
-    local_window_frames: int = 12,
-    max_frames: int = 22_000,
-    enable_confidence: bool = False,
-    use_paged_kv: bool = False,
-    paged_force_fp32: bool = False,
-    infer_mode: str = "full",
-    use_chunk_flex_attention: bool = False,
-    use_chunk_flex_compile: bool = False,
-) -> torch.nn.Module:
-    """Build the checkpoint-exact network shared by inference and fine-tuning."""
-    from .modeling.streaming.network import ABotReconNetwork
-
-    return (network_class or ABotReconNetwork)(
-        pos_type="rope100",
-        decoder_size="large",
-        load_vggt=False,
-        freeze_encoder=True,
-        freeze_prediction_heads=False,
-        use_global_points=False,
-        train_conf=False,
-        enable_confidence=enable_confidence,
-        confidence_only_train=False,
-        init_conf_decoder_from_point=False,
-        num_dec_blk_not_to_checkpoint=4,
-        causal_global_attn=True,
-        use_packaged_flash_attn=False,
-        camera_pose_mode="relative_adjacent",
-        relative_camera_head_cfg=RELATIVE_CAMERA_HEAD,
-        point_z_log_max=10.0,
-        ckpt=None,
-        use_paged_kv=use_paged_kv,
-        paged_max_total_frames=max_frames,
-        paged_force_fp32=paged_force_fp32,
-        global_pos_encoding="rope3d",
-        rope3d_config={
-            "theta": 10_000.0,
-            "max_seq_len": max_frames,
-            "fhw_dim": [20, 22, 22],
-        },
-        local_window_frames=local_window_frames,
-        use_chunk_flex_attention=use_chunk_flex_attention,
-        use_chunk_flex_compile=use_chunk_flex_compile,
-        infer_mode=infer_mode,
-        gate_layers=list(range(36)),
-    )
-
-
 def _torch_dtype(name: str) -> torch.dtype:
     return {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}[name]
 
@@ -117,7 +67,7 @@ def disable_unavailable_packaged_flash_attention(model: torch.nn.Module) -> int:
 class ReleasedABotReconModel(torch.nn.Module):
     """Thin runtime wrapper around the checkpoint-exact inference network."""
 
-    def __init__(self, config: InferenceConfig, *, network_class=None):
+    def __init__(self, config: InferenceConfig):
         super().__init__()
         from .modeling.streaming.network import ABotReconNetwork
 
@@ -125,7 +75,7 @@ class ReleasedABotReconModel(torch.nn.Module):
         self.attention_backend = resolve_attention_backend(config.attention_backend)
         device = torch.device(config.device)
         with device, torch.no_grad():
-            self.network = (network_class or ABotReconNetwork)(
+            self.network = ABotReconNetwork(
                 pos_type="rope100",
                 decoder_size="large",
                 load_vggt=False,
@@ -192,7 +142,8 @@ class ReleasedABotReconModel(torch.nn.Module):
         self,
         paths: list[Path],
         *,
-        output_points: bool,
+        output_local_points: bool,
+        output_world_points: bool,
         output_confidence: bool,
         dense_output_indices: list[int] | None = None,
         image_observer: Callable[[torch.Tensor], None] | None = None,
@@ -200,8 +151,10 @@ class ReleasedABotReconModel(torch.nn.Module):
         self.reset()
         self._image_observer = image_observer
         output_keys = ["camera_poses"]
-        if output_points:
-            output_keys.extend(("local_points", "points"))
+        if output_local_points or output_world_points:
+            output_keys.append("local_points")
+        if output_world_points:
+            output_keys.append("points")
         if output_confidence:
             output_keys.append("conf")
         autocast_enabled = (
@@ -232,8 +185,9 @@ class ReleasedABotReconModel(torch.nn.Module):
 
         result = {"camera_poses": frames_only(output["camera_poses"])}
         result["attention_backend"] = self.attention_backend
-        if output_points:
+        if output_local_points or output_world_points:
             result["local_points"] = frames_only(output.get("local_points"))
+        if output_world_points:
             result["world_points"] = frames_only(output.get("points"))
         if output_confidence:
             logits = frames_only(output.get("conf"))

@@ -1,113 +1,129 @@
-# ABot-Acceleration
+# 官方 ABot-Recon 位姿对比评测
 
-ABot-Recon 的**删层＋线性补偿**正式推理代码。工程优化作为独立后端开启，两者共用原版权重、删层配置、补偿矩阵和输入预处理。
+该分支只保留官方模型推理依赖、位姿评测、Slurm 提交、配置和 CPU 验证。
+支持 7-Scenes、KITTI、VBR。直接读取原版 `abot_recon.safetensors`，
+不需要训练 checkpoint 目录、`compression.json`、补偿矩阵或训练代码。
 
-## 目录
+## 模型与比较口径
 
-```text
-ABot-Acceleration/
-├── run.py                         # 统一入口：图像帧目录 → 轨迹、俯视图、可选点云
-├── configs/                       # 删 4 / 8 / 12 / 16 / 18 层的固定配置
-├── src/abot_accel/
-│   ├── compression/               # 删层、分 token 线性补偿；不依赖 engineering
-│   ├── engineering/               # KV 内存、CUDA Graph、并行输出头、RoPE 等
-│   ├── model.py                   # 共享加载器，通过 backend 选择执行方式
-│   ├── inference.py               # 共用预处理与逐帧推理
-│   └── visualization.py           # 轨迹俯视图
-├── weights/
-│   ├── base/abot_recon.safetensors # 一份完整的原版 ABot 权重
-│   ├── pruned_04/                 # 各档 compensation.safetensors
-│   ├── pruned_08/
-│   ├── pruned_12/
-│   ├── pruned_16/
-│   ├── pruned_18/
-│   ├── intervals/                 # 原始拟合结果及拟合元数据，供追溯
-│   └── manifest.json              # 权重校验和、旧路径映射
-├── third_party/abot/              # 本地 ABot 源码快照及许可证
-├── scripts/                       # 启动与编译命令
-├── tools/                         # 权重校验工具
-├── docs/                          # 解耦方式、验证范围
-└── verification/                  # 本次迁移验证记录，不是新一轮质量评测
-```
+官方源码固定为 [amap-cvlab/ABot-Recon main 6e3b2e1](https://github.com/amap-cvlab/ABot-Recon/tree/6e3b2e1257464a74dfceff22eb33190bd228276e)。
+`third_party/abot/source_manifest.json` 保存保留文件的 SHA256。
+模型构造、参数、数学运算、预处理及权重加载源码保持原样；唯一兼容性调整是
+捕获可选 FlashInfer 导入时的版本错误，让显式 SDPA 仍可用，改动与上游校验值记在 manifest 中。
+显式选择 flashinfer 时，依赖不可用仍报错。
+使用官方 `ReleasedABotReconModel` 构建原版网络，并通过官方
+`load_model_checkpoint()` 严格加载 safetensors；完整保留 36 个 decoder block。
+不使用删层模型类或工程优化后端，回环关闭。
 
-## 两种执行方式
+数据读取、指标计算、无文件锁汇总来自原比较分支提交 `2aefde8`，
+来源和文件校验保存在 `protocol_source.json`。
 
-| 后端 | 做什么 | 已整理的档位 |
-|---|---|---|
-| `native` | 原执行方式＋删层＋线性补偿 | 删除 4、8、12、16、18 层 |
-| `optimized` | 同一压缩模型＋已经采用的工程优化 | 删除 16 层 |
+- RGB 分辨率 504×280，宽度缩放与居中裁剪/填充使用官方预处理。
+- 全序列、stride=1、BF16，每条序列独立重置 KV 和相机状态。
+- 与当前删层评测相同的逐帧 `_forward_frame_paged` 调用，完整预测头仍执行，
+  只保存位姿，不评测点云/深度。
+- `backend: sdpa` 使用相同 paged KV 可见范围及 FP32 SDPA 回退；
+  `backend: flashinfer` 使用 FlashInfer，必须已配置可用版本，不自动切换后端。
+- 每条序列单独一次 Sim(3) 对齐，允许尺度校正。
+- `ate_m`：位置 ATE RMSE（m）。
+- `rpe_translation_m`：相邻帧平移 RPE RMSE（m）。
+- `rpe_rotation_deg`：相邻帧旋转 RPE RMSE（度）。
+- `summary.json` 为序列等权平均，不按帧数加权，也不先对场景内序列求平均。
 
-这里 `16` 表示**删除 16 层，保留 20 层**。不是保留 16 层，也不是学生蒸馏权重。工程优化没有新的学习权重，因此不再复制一套 checkpoint；其他档位尚未接入并验证工程优化后端。
+这是官方权重在本仓库统一协议下的结果；本协议关闭回环，不能直接称为论文报告值。
+原版和删层模型应使用相同数据目录、序列选择、后端和指标版本。
 
-| 删除层数 | 删除区间（原始层号，从 0 开始，包含两端） | 保留层数 |
-|---:|---|---:|
-| 4 | 12–14、16 | 32 |
-| 8 | 9–14、16–17 | 28 |
-| 12 | 5–6、8–17 | 24 |
-| 16 | 5–6、8–21 | 20 |
-| 18 | 3–6、8–21 | 18 |
+## 环境
 
-每个删除区间用一个线性映射代替。特殊 token 和图像 patch token 各使用一个 FP32 补偿矩阵。五档配置沿用已有实验结果，此次整理没有重新拟合或调整选层。
-
-## 在本机运行
-
-已经配置好本机的 `scripts/local_env.sh`，无需重新安装环境。下面两条命令分别演示优化前、优化后；将输入换成实际图像帧目录。
+激活现有的 ABot 推理环境后安装评测依赖：
 
 ```bash
-bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
-  --frames /path/to/rgb_frames \
-  --removed 12 --backend native \
-  --output /root/autodl-tmp/outputs/abot_acceleration/example_pruned12
-
-bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
-  --frames /path/to/rgb_frames \
-  --removed 16 --backend optimized \
-  --output /root/autodl-tmp/outputs/abot_acceleration/example_pruned16_optimized
+python -m pip install -r requirements-eval.txt
 ```
 
-终端显示加载图像和逐帧推理进度。默认预热 64 帧，随后清空历史，从第一帧重新运行；预热不写入结果。首次优化运行可能编译 CUDA 扩展并建立 CUDA Graph。
+官方测试环境为 PyTorch 2.5.1 / torchvision 0.20.1；此 requirements 不自动替换
+已有 PyTorch/CUDA。`sdpa` 不需要 FlashInfer，`flashinfer` 需要已有兼容环境。
+无需额外安装训练、Open3D 或点云评测依赖。
 
-可选参数：
+## 数据目录
 
-- `--limit 64`：只运行前 64 帧。
-- `--save-dense-every 10`：每 10 帧保存一次原始点云与置信度；`1` 保存每帧，`0` 不落盘。所有设置都实际执行完整预测头。
-- `--warmup-frames 0`：跳过预热。
-- `--weights-dir /path/to/weights`：指定另一个完整权重根目录。
+```text
+7SCENES_ROOT/chess/seq-01/frame-000000.color.png
+7SCENES_ROOT/chess/seq-01/frame-000000.pose.txt
+# 其余 fire, heads, office, pumpkin, redkitchen, stairs 同样布局
 
-输出包括 `camera_poses.npy`（C2W）、`trajectory_top_view.png`、`run.json`，以及可选的 `geometry/*.npz`。点云不做额外置信度过滤。俯视图使用模型原始尺度，未对齐任何真值。
+KITTI_ROOT/sequences/00/image_2/*.png     # 00..10
+KITTI_ROOT/poses/00.txt                  # 00..10
 
-`run.json` 的耗时包括输出搬运和可选落盘，**不是纯 forward 测速**。比较方法速度时应沿用原来统一的测速协议，不将此入口的耗时混入历史 FPS 表。
+VBR_ROOT/campus_train0_processed_aligned/rgb/*.png
+VBR_ROOT/campus_train0_processed_aligned/camera_pose.txt
+```
 
-## 边界与迁移
+VBR 读取 campus_train0、campus_train1、ciampino_train1、colosseo_train0、
+diag_train0、pincio_train0、spagna_train0 共七条 `_processed_aligned` 序列。
 
-当前正式入口固定为已经使用的单序列、BF16、12 帧窗口、504×280 图像、完整预测头、无回环。输入图像按原 ABot 的 resize/crop 逻辑处理，按文件名自然排序。整个序列预加载到 GPU，长视频会额外占用输入显存；没有加入之前撤回的预取或工作区缩减方案，也没有量化。
+7-Scenes 的 `seven_scenes_split: all` 读取七个场景下已有的全部 `seq-*`，
+无需 TestSplit.txt；若每个场景只有 seq-01，就评测七条序列。
+`test` 严格读取官方 TestSplit.txt；`auto` 在划分文件全部存在时选 test、
+全部缺失时选 all，部分存在时报错。all 的结果不标为官方 TestSplit 结果。
+缺失 pose、非有限 pose 和不连续帧号均报错，不静默删除帧。
 
-复制到其他机器时，复制**整个项目目录及 weights**。本项目不依赖旧的 `acc-research/experiments`、`outputs` 或 `baseline/ABot-Recon` 代码路径。`scripts/local_env.sh` 仅是本机环境配置，需要在新机器改写，或删除它后激活合适环境运行 `python run.py ...`。环境与 CUDA 扩展说明见 [ENVIRONMENT.md](docs/ENVIRONMENT.md)。
+## Slurm 提交
 
-本次已将实际权重文件移入 `weights/`，旧路径仅保留兼容软链接；旧实验脚本仍能使用它们。模型不是五份全量重复文件，而是**一份原版权重＋五档补偿权重**。
+修改 `configs/eval/7scenes_pose.yaml` 中 `checkpoint`、`root`、`output` 及资源配置：
 
-详见 [代码职责](docs/ARCHITECTURE.md)、[迁移验证](docs/VALIDATION.md)。许可证沿用 [third_party/abot](third_party/abot/) 中的原始声明。
+```yaml
+checkpoint: "/absolute/path/to/official/abot_recon.safetensors"
+dataset: "7scenes"
+seven_scenes_split: "all"
+root: "/absolute/path/to/7scenes"
+output: "/absolute/path/to/new_official_results"
+backend: "sdpa"
+```
 
-## 原生监督微调
+然后在项目根目录执行：
 
-新增 `train.py`，复用本地 ABot 上游的多数据集读取、GT 准备、监督损失和训练器。训练时真正执行删层与可训练线性补偿，支持 4/8/12/16/18 层预算。配置、单卡/多卡命令、验证限制及微调权重推理见 [训练说明](docs/TRAINING.md)。
+```bash
+bash cluster/submit_eval.sh --config-file configs/eval/7scenes_pose.yaml --dry-run
+bash cluster/submit_eval.sh --config-file configs/eval/7scenes_pose.yaml
+```
 
-支持 Acc-Recon3R `tmp` 分支的全部 11 个数据源，包括新增的 KITTI-360、ASE、MatrixCity
-预处理导出接口。使用 `python train.py --config-file configs/train/finetune_16_mix11.yaml`，
-路径、删层预算、训练参数和可选 Slurm 资源均可写入同一 YAML；该配方仅使用原生 GT 监督。
-完整用法、目录格式与四/六/七源到十一源的采样占比见 [11 数据集说明](docs/ELEVEN_DATASETS.md)。
+每条序列一个数组任务、一张 GPU，模板最多并行 2 条。
+KITTI/VBR 分别使用 `configs/eval/kitti_pose.yaml`、`configs/eval/vbr_pose.yaml`。
+也可直接运行 `bash cluster/submit_eval.sh`，按提示填写原版权重文件路径。
+代码、解释器、数据和权重须在计算节点相同路径可访问，output 必须是新目录。
 
-## 删 18 层权重下载
+只检查数据、不加载模型：
 
-[remove18-weights-v1 Release](https://github.com/Calm-tech-hub/ABot-Acceleration/releases/tag/remove18-weights-v1) 提供基础权重与分 token 线性补偿，共 9 个分片（每片不超过 512 MiB）。这是校准后的 `b18_c03_typed`，不是微调权重。下载、SHA256 校验和合并步骤见 Release，恢复到 `weights/base/` 与 `weights/pruned_18/` 后即可运行 `--removed 18`。
+```bash
+python evaluate.py --dataset 7scenes --seven-scenes-split all \
+  --checkpoint /absolute/path/abot_recon.safetensors \
+  --root /absolute/path/7scenes --output /absolute/path/new_results --check-data
+```
 
-### Optional: terminal-feature distillation (DDP)
+## 结果与恢复汇总
 
-See [configuration, launch and verification](docs/FEATURE_KD_DDP.md).
-The student uses native single-GPU/DDP training and EMA; the frozen original
-teacher provides only terminal features. There is no FSDP training path.
+`scenes/<序列名>/poses.npy` 保存未做评测对齐的预测 c2w。
+同目录 `metrics.json` 保存三个指标。`protocol.json` 保存官方源码版本、
+权重 SHA256、数据目录、帧数、序列列表和评测协议。
+全部序列成功后生成 `per_scene.csv` 和 `summary.json`。
 
-### 删16层：六数据集原生监督训练
+**汇总不使用文件锁**：每个序列原子保存自己的 metrics.json；
+完整且不可变的指标快照通过唯一临时文件和原子替换发布汇总，
+不会调用 flock。结果不足时不生成完整汇总，其他存储错误仍明确报错。
 
-[权重下载与启动说明](docs/FINETUNE_16.md)。运行
-`bash cluster/submit_finetune_16.sh`；仅GT监督，不加载教师。
+已有单序列结果时可在登录节点恢复汇总，无需 GPU、数据读取或再次推理：
+
+```bash
+python evaluate.py --aggregate-only --dataset 7scenes --output /absolute/path/existing_results
+```
+
+默认从 protocol.json 读取预期序列列表；没有该文件时提供 `--expected-scenes N`。
+
+## 验证范围
+
+CPU 合成数据检查覆盖官方严格 safetensors 加载、完整 36 层拓扑、
+指标与协议校验、数据读取、Slurm 提交预览及并发无锁汇总。
+尚未在集群上用完整官方 checkpoint 完成真实 GPU 全序列评测，不能据此报告模型精度或速度。
+
+官方源码和模型许可证见 `third_party/abot/`。本分支不附带权重和数据。
