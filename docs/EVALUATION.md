@@ -87,6 +87,12 @@ version does not automatically resume partial evaluations: use a new output dire
 to rerun. Preserve partial outputs for inspection if a job fails. Training can run on
 other allocated GPUs; do not use this quality runner as a concurrent speed benchmark.
 
+If all per-sequence `metrics.json` files already exist, recover the summary without
+rerunning inference: `python evaluate.py --aggregate-only --dataset 7scenes --output /path/to/existing_results`
+(use the corresponding dataset name for KITTI/VBR). The expected scene list is read
+from `protocol.json`; without it, supply `--expected-scenes N`. Summaries use unique
+temporary files and atomic replacement, without requiring shared-filesystem `flock`.
+
 ## 7Scenes indoor reconstruction
 
 For **ATE / RPE pose-only** evaluation, select `7scenes`

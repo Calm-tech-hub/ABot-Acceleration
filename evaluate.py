@@ -14,6 +14,7 @@ import torch
 from tqdm import tqdm
 from abot_accel.compression.plan import CompressionPlan
 from abot_accel.evaluation.data import scenes, pose_metrics
+from abot_accel.evaluation.results import publish_summary
 
 
 @torch.inference_mode()
@@ -36,39 +37,45 @@ def predict(model, paths, name):
 
 
 def aggregate_parallel(output, dataset, expected):
-    """Let the last completed scene atomically build the dataset summary."""
-    import fcntl
-    lock_path = output / '.aggregate.lock'
-    with lock_path.open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        files = sorted((output / 'scenes').glob('*/metrics.json'))
-        if len(files) != expected:
-            print(f'Completed scenes: {len(files)}/{expected}', flush=True)
-            return
-        rows = [json.loads(path.read_text()) for path in files]
-        if len({row['scene'] for row in rows}) != expected:
-            raise RuntimeError('Duplicate scene results prevent aggregation')
-        with (output / 'per_scene.csv').open('w', newline='') as f:
-            writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-            writer.writeheader()
-            writer.writerows(rows)
-        summary = dict(dataset=dataset, scenes=len(rows),
-                       total_frames=sum(row['frames'] for row in rows),
-                       macro={key: float(np.mean([row[key] for row in rows])) for key in
-                              ('ate_m', 'rpe_translation_m', 'rpe_rotation_deg')})
-        (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-        print('All scenes completed. Final summary:', flush=True)
-        print(json.dumps(summary, indent=2), flush=True)
+    """Aggregate complete, immutable scene results without NFS advisory locks."""
+    output = Path(output)
+    if expected < 1:
+        raise ValueError('Expected scene count must be positive')
+    files = sorted((output / 'scenes').glob('*/metrics.json'))
+    if len(files) > expected:
+        raise RuntimeError(f'Unexpected extra scene results: {len(files)} > {expected}')
+    if len(files) < expected:
+        print(f'Completed scenes: {len(files)}/{expected}; summary not written', flush=True)
+        return False
+    rows = [json.loads(path.read_text()) for path in files]
+    names = [row['scene'] for row in rows]
+    if len(set(names)) != expected or names != [path.parent.name for path in files]:
+        raise RuntimeError('Duplicate or mismatched scene results prevent aggregation')
+    protocol_path = output / 'protocol.json'
+    if protocol_path.is_file():
+        protocol = json.loads(protocol_path.read_text())
+        expected_names = [scene['name'] for scene in protocol['scenes']]
+        if (protocol['dataset'] != dataset or len(expected_names) != expected
+                or set(names) != set(expected_names)):
+            raise RuntimeError('Scene results do not match protocol.json')
+    summary = dict(dataset=dataset, scenes=len(rows),
+                   total_frames=sum(row['frames'] for row in rows),
+                   macro={key: float(np.mean([row[key] for row in rows])) for key in
+                          ('ate_m', 'rpe_translation_m', 'rpe_rotation_deg')})
+    publish_summary(output, rows, summary)
+    print('All scenes completed. Final summary:', flush=True)
+    print(json.dumps(summary, indent=2), flush=True)
+    return True
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--checkpoint', type=Path, required=True, help='checkpoint-XXXX directory containing exported weights')
+    p.add_argument('--checkpoint', type=Path, help='checkpoint-XXXX directory containing exported weights')
     p.add_argument('--raw', action='store_true', help='Use online weights instead of EMA')
     p.add_argument('--dataset', choices=['kitti', 'vbr', '7scenes'], required=True)
     p.add_argument('--seven-scenes-split', choices=['auto', 'test', 'all'], default='auto',
                    help='7Scenes: official TestSplit (test), available seq-* (all), or auto-detect')
-    p.add_argument('--root', type=Path, required=True)
+    p.add_argument('--root', type=Path)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--check-data', action='store_true', help='Check scene/GT counts without loading a model')
     p.add_argument('--fp32-sdpa', action='store_true',
@@ -77,7 +84,23 @@ def main():
                    help='Evaluate exactly one scene (used by the Slurm job array)')
     p.add_argument('--expected-scenes', type=int,
                    help='Expected number of parallel scene jobs for final aggregation')
+    p.add_argument('--aggregate-only', action='store_true',
+                   help='Summarize saved scene metrics without reading data or loading a model')
     args = p.parse_args()
+    if args.aggregate_only:
+        if args.scene_index is not None or args.check_data:
+            p.error('--aggregate-only cannot be combined with --scene-index or --check-data')
+        expected = args.expected_scenes
+        if expected is None:
+            protocol_path = args.output / 'protocol.json'
+            if not protocol_path.is_file():
+                p.error('--aggregate-only requires protocol.json or --expected-scenes')
+            expected = len(json.loads(protocol_path.read_text())['scenes'])
+        if not aggregate_parallel(args.output, args.dataset, expected):
+            p.exit(1, 'Some sequence results are missing; inference was not rerun.\n')
+        return
+    if args.checkpoint is None or args.root is None:
+        p.error('--checkpoint and --root are required unless --aggregate-only is used')
     all_records = scenes(args.dataset, args.root, seven_scenes_split=args.seven_scenes_split)
     if args.dataset == '7scenes':
         print(f"7Scenes selection: {all_records[0]['split_mode']}; {len(all_records)} sequences", flush=True)

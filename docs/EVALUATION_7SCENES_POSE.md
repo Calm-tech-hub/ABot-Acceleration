@@ -72,6 +72,21 @@ Slurm 输出在 `scenes/chess_seq-XX/` 等目录中保存原始 `poses.npy` 和 
 `protocol.json` 记录实际选择模式、数据路径、划分文件（all 模式为 null）、帧数、权重和对齐协议。
 输出目录必须是新路径，避免混合不同运行结果。
 
+## 恢复已有结果的汇总
+
+每条序列先原子保存 `metrics.json`，然后尝试汇总。汇总使用唯一临时文件和原子替换，
+不调用共享存储可能不支持的 `fcntl.flock()`。
+如果旧版在 `OSError: [Errno 37] No locks available` 处失败，已有单序列结果可直接复用：
+
+```bash
+python evaluate.py --aggregate-only --dataset 7scenes --output /absolute/path/existing_results
+```
+
+该命令不读取数据、不加载模型、不重新推理，也不申请 GPU。
+默认从已有 `protocol.json` 获取预期序列名单及数量；没有 protocol 时需显式提供
+`--expected-scenes N`。只在所有预期序列的 `metrics.json` 都齐全时生成汇总，
+数量不足会打印完成数并以非零状态退出，不把部分结果当成完整评测。
+
 这是连续轨迹 ATE/RPE 评测，不是原始单帧重定位的 5cm/5° 成功率协议。
 `all` 模式可能包括官方训练序列，结果不能标为官方 TestSplit 结果。
 CPU 合成数据检查不代表真实 checkpoint 的集群 GPU 精度验证。
