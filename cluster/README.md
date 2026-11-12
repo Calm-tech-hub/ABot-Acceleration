@@ -96,3 +96,29 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 `submit_config.py`、`train.sbatch` 和 `launch_node.sh` 后重新提交。
 静态启动配置不能修复不通的网络或已退出的节点；若仍失败，应检查完整作业日志的首个异常、
 是否出现全部节点的 `[launch]`，以及各节点是否使用相同环境、卡数和可达的协调地址。
+
+NCCL 网络配置迁入自 [Acc-Recon3R tmp 的 launch_node.sh](https://github.com/Calm-tech-hub/Acc-Recon3R/blob/3ebd33dfd5452e57b657bec6376573594a448747/cluster/launch_node.sh)
+和同提交的 `train.sbatch`：多节点默认 `NCCL_IB_DISABLE=1`、`NCCL_DEBUG=INFO`，
+batch 脚本导出完整节点列表；每个节点按到另一个节点的 IPv4 路由选网卡，
+rank 0 以第二个节点为 peer，避免路由到自身选中 `lo`。自动选择拒绝回环和链路本地地址，
+以 `NCCL_SOCKET_IFNAME="=<网卡>"` 精确匹配并默认使用 `AF_INET`，启动日志打印 peer、IP、源地址和网卡。
+若已有非空 `NCCL_SOCKET_IFNAME`，直接沿用，跳过自动选择。
+
+同一 YAML 可显式配置：
+
+```yaml
+cluster:
+  nccl_ib_disable: 1
+  nccl_debug: "INFO"
+  nccl_socket_ifname: null
+  nccl_socket_family: "AF_INET"
+  gloo_socket_ifname: null
+```
+
+这些字段须并入现有 `cluster` 块。非 null 值覆盖提交环境中的同名大写变量；
+null 或旧 YAML 缺省时继承提交环境，再由脚本应用上述 tmp 默认策略。
+`nccl_socket_ifname: null` 且环境没有指定接口时才按路由自动选择，不假设所有节点网卡同名。
+Gloo 网卡仅在明确填写时覆盖，不自动强制使用 NCCL 网卡。
+
+保留本项目固定节点的 `static` rendezvous 和可配置启动超时；tmp 的蒸馏、阶段调度、
+停止文件及 `latest.pt` 检查未接入当前原生 GT 训练器。实际跨节点 NCCL 仍需在目标集群验证。

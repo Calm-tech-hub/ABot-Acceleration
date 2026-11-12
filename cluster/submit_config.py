@@ -35,6 +35,11 @@ def submission(config_file, cfg):
     env.update(PROJECT_DIR=str(PROJECT_ROOT), TRAIN_PYTHON=cluster.python or sys.executable,
                GPUS_PER_NODE=str(cluster.gpus_per_node), TRAIN_CONFIG=str(Path(config_file).resolve()),
                TRAIN_RDZV_TIMEOUT=str(cluster.rendezvous_timeout))
+    for field in ("nccl_ib_disable", "nccl_debug", "nccl_socket_ifname",
+                  "nccl_socket_family", "gloo_socket_ifname"):
+        value = getattr(cluster, field)
+        if value is not None:
+            env[field.upper()] = str(value)
     return command, env
 
 

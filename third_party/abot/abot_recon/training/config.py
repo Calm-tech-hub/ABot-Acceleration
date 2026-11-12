@@ -242,6 +242,12 @@ class ClusterConfig:
     exclude: str | None = None
     python: str | None = None
     rendezvous_timeout: int = 600
+    # None inherits the submit environment; multi-node scripts apply tmp defaults.
+    nccl_ib_disable: int | None = None
+    nccl_debug: str | None = None
+    nccl_socket_ifname: str | None = None
+    nccl_socket_family: str | None = None
+    gloo_socket_ifname: str | None = None
 
 
 @dataclass
@@ -307,6 +313,8 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("cluster node/GPU/CPU counts must be positive")
     if cfg.cluster.rendezvous_timeout < 1:
         raise ValueError("cluster.rendezvous_timeout must be positive seconds")
+    if cfg.cluster.nccl_ib_disable not in {None, 0, 1}:
+        raise ValueError("cluster.nccl_ib_disable must be null, 0 or 1")
     if not math.isfinite(cfg.feature_kd_weight) or cfg.feature_kd_weight < 0:
         raise ValueError("feature_kd_weight must be finite and nonnegative")
     if cfg.feature_kd_weight and not cfg.feature_kd_teacher:
