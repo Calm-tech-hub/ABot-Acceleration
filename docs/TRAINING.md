@@ -28,6 +28,8 @@ third_party/abot/abot_recon/training/
 
 ## 训练行为
 
+- 训练入口禁用未使用的可选 xformers 导入，先检查并按 `LOCAL_RANK` 绑定可见 GPU，再扫描数据。
+  `CUDA startup`/`CUDA bound` 日志用于核对每节点 8 卡的设备映射；纯数据预检仍不要求 GPU。
 - 先严格加载完整 ABot 权重，再载入对应预算的补偿矩阵，最后释放删除层参数。原层编号保留，因此 RoPE 和历史 KV 层号不发生错位。
 - 并行训练前向真正跳过删除层；补偿按每帧的 special/patch token 分别计算，支持多帧、多样本。
 - `trainable_scope: all` 冻结图像编码器，更新剩余 Transformer、原有补偿矩阵及预测头。`enable_confidence: false` 沿用原生默认，冻结置信度分支；若需监督置信度可打开。其他 scope 沿用原生语义，不保证补偿矩阵被更新。

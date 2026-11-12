@@ -122,3 +122,15 @@ Gloo 网卡仅在明确填写时覆盖，不自动强制使用 NCCL 网卡。
 
 保留本项目固定节点的 `static` rendezvous 和可配置启动超时；tmp 的蒸馏、阶段调度、
 停止文件及 `latest.pt` 检查未接入当前原生 GT 训练器。实际跨节点 NCCL 仍需在目标集群验证。
+
+训练入口会在加载模型模块前设置 `XFORMERS_DISABLED=1`，避免历史 DINOv2 模块导入
+可选 xformers 时提前探测 CUDA；当前训练使用 SDPA/FlexAttention。
+正式训练在数据索引构建前检查 CUDA 可见卡数，并以 `LOCAL_RANK` 绑定进程内的可见 GPU。
+日志中的 `CUDA startup` 包含 hostname、全局/本地 rank、本地进程数、`CUDA_VISIBLE_DEVICES`、
+PyTorch/CUDA 构建版本和可见卡数；`CUDA bound` 表示设备初始化成功。
+每节点一个 task 启动 8 个 worker 时，该 task 必须能看到至少 8 张 GPU。
+不会重写 Slurm 的 `CUDA_VISIBLE_DEVICES`，也不会把全局 rank 或物理 GPU 编号当成本地设备序号。
+`check_data: true` 和 `--help` 不进行 CUDA 初始化。
+
+若更新后仍报 `device < num_gpus`，请检查最早的 `CUDA startup` 和底层 CUDA 错误；
+这时需要核对实际节点的 GPU 可见性、驱动/环境和 Slurm 资源映射，不能仅靠改变 NCCL 超时处理。
