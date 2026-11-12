@@ -93,21 +93,9 @@ python cluster/submit_config.py --config-file /absolute/path/train.yaml
 训练使用原生 `_training_accelerator`，在数据索引后初始化；不额外手动绑定 CUDA，
 不强制设置 `XFORMERS_DISABLED`。`--check-data` 仍可直接在 CPU 检查数据。
 
-同一 YAML 保留显式覆盖入口；要沿用 main 的默认行为，请使用：
-
-```yaml
-cluster:
-  rendezvous_timeout: null
-  nccl_ib_disable: null
-  nccl_debug: null
-  nccl_socket_ifname: null
-  nccl_socket_family: null
-  gloo_socket_ifname: null
-```
-
-将这些字段并入已有 `cluster` 块。NCCL/Gloo 的 null 表示继承提交环境；环境未设置时由库选择。
-旧个人 YAML 若仍写 `nccl_ib_disable: 1` 或 `nccl_socket_family: "AF_INET"`，这些显式值仍会生效，
-需改成 null 或删除才能取消旧模板的强制策略。外部环境已设置的 NCCL/Gloo 变量仍会继承，main 也是如此。
-`rendezvous_timeout` 为 null 时不添加额外 torchrun 参数；正整数为用户主动覆盖 c10d join/read 超时秒数。
+YAML 模板只列出节点数、卡数、CPU、时限等资源配置，不列出 NCCL/Gloo 和 rendezvous 覆盖字段。
+省略这些字段即可默认关闭额外覆盖，沿用 main 的通信行为，无需显式填写 null。
+外部环境已设置的 NCCL/Gloo 变量仍会继承，main 也是如此。
+配置解析仍兼容旧字段；旧个人 YAML 若含此前的强制通信配置，删除这些字段即可恢复默认行为。
 
 完整对照、修改来源和未验证范围见 [分布式审计](../docs/MAIN_DISTRIBUTED_AUDIT.md)。

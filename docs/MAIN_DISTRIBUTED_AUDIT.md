@@ -22,7 +22,7 @@
 | `16a4032`，`train.sbatch` | 继承环境，NCCL 自行选择 | 多节点默认 `NCCL_IB_DISABLE=1`、`NCCL_DEBUG=INFO` | 改变传输方式和日志等级；已取消，batch 文件恢复与 main 一致 |
 | `16a4032`，`launch_node.sh` | 不主动选择接口/IP 协议族 | 按到 peer 的 IPv4 路由写入 `NCCL_SOCKET_IFNAME`，默认 `AF_INET` | 可能选用不同于 main 自动发现的通信路径；已删除自动选择代码 |
 | `d893d57`，训练 CLI | 不强制禁用 xformers；GPU 绑定交给原生 Accelerate | 强制 `XFORMERS_DISABLED=1`，在数据构建前手动枚举/绑定 GPU | 属于额外初始化改动，不能证明是根因；已撤回 |
-| `submit_config.py` 和 YAML | 原交互脚本申请资源并继承环境 | 新增无交互提交和显式 NCCL 配置覆盖 | 保留用户要求的 YAML 功能；默认网络项全部 null，继承环境 |
+| `submit_config.py` 和 YAML | 原交互脚本申请资源并继承环境 | 新增无交互提交和显式 NCCL 配置覆盖 | 保留用户要求的 YAML 功能；模板移除网络覆盖字段，默认继承环境 |
 
 初次 11 数据集改造没有修改原生 `_training_accelerator` 或其调用的 DDP 参数。
 以分叉点 `12d1956` 比较，已推送分支的原生 `trainer.py`、checkpoint 保存逻辑、模型构造和
@@ -45,21 +45,11 @@ Slurm 仍为每节点一个 task、每 GPU 一个 torchrun worker，未重写 `C
 
 ## 个人 YAML 必须同步检查
 
-新模板的以下字段全部为 null：
-
-```yaml
-cluster:
-  rendezvous_timeout: null
-  nccl_ib_disable: null
-  nccl_debug: null
-  nccl_socket_ifname: null
-  nccl_socket_family: null
-  gloo_socket_ifname: null
-```
-
+按用户要求，新模板已移除 rendezvous 超时及 NCCL/Gloo 的六个额外覆盖字段。
+这些额外策略在代码中默认不启用，无需在 YAML 显式填写 null。
 旧个人 YAML 中显式写入的 `1`、`INFO`、`AF_INET` 不会因为更新代码自动消失。
-若要与 main 默认路径比较，需删除这些旧显式覆盖或改为 null；不要改动数据和权重路径。
-null 继承提交环境，外部已有变量仍会生效，与 main 的继承行为一致。
+若要与 main 默认路径比较，删除这些旧显式覆盖字段即可；不要改动数据和权重路径。
+默认继承提交环境，外部已有变量仍会生效，与 main 的继承行为一致。
 
 先在和同事相同的两个节点、相同每节点卡数、同一 Python 环境和网络环境下复测，
 再扩展到四节点。只比较双节点 main 和四节点功能分支不能隔离代码因素。

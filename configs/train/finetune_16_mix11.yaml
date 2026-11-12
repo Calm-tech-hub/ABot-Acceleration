@@ -37,12 +37,6 @@ cluster:
   partition: null
   exclude: null
   python: null  # null uses the currently activated Python
-  rendezvous_timeout: null  # Use main's c10d defaults unless explicitly overridden.
-  nccl_ib_disable: null    # Inherit environment; leave transport selection to NCCL.
-  nccl_debug: null
-  nccl_socket_ifname: null  # Inherit environment; leave NIC selection to NCCL.
-  nccl_socket_family: null
-  gloo_socket_ifname: null  # Optional explicit override; otherwise inherit environment.
 data:
   num_frames: 32
   height: 280
