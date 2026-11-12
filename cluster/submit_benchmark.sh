@@ -4,6 +4,8 @@ set -euo pipefail
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 python=$(type -P python)
 read -r -e -p 'Checkpoint directory: ' checkpoint
+read -r -e -p "Original ABot weights [$project/weights/base/abot_recon.safetensors]: " base
+base=${base:-$project/weights/base/abot_recon.safetensors}
 read -r -e -p 'Image directory (e.g. sequences/00/image_2): ' frames
 read -r -e -p 'Output directory (new): ' output
 read -r -p 'Weights [ema/raw, default ema]: ' kind; kind=${kind:-ema}
@@ -11,10 +13,10 @@ read -r -p 'Weights [ema/raw, default ema]: ' kind; kind=${kind:-ema}
 read -r -p 'Node (blank = automatic): ' node
 read -r -p 'Exclude nodes (blank = none): ' exclude
 read -r -p 'Partition [gpu_A6000_1]: ' partition; partition=${partition:-gpu_A6000_1}
-for path in "$checkpoint" "$frames" "$output"; do
+for path in "$checkpoint" "$frames" "$output" "$base"; do
     [[ "$path" == /* ]] || { echo 'Use absolute paths'; exit 1; }
 done
-args=(--checkpoint "$checkpoint" --frames "$frames" --output "$output")
+args=(--base-weights "$base" --checkpoint "$checkpoint" --frames "$frames" --output "$output")
 if [[ "$kind" == raw ]]; then args+=(--raw); fi
 placement=()
 if [[ -n "$node" ]]; then placement+=(--nodelist="$node"); fi
