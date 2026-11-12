@@ -29,7 +29,7 @@ for path in "$root" "$output"; do
     [[ "$path" == /* ]] || { echo 'Use absolute paths.'; exit 1; }
 done
 [[ ! -e "$output" ]] || { echo 'Choose a new output directory.'; exit 1; }
-read -r -p 'Attention backend [sdpa/flashinfer, default sdpa]: ' backend; backend=${backend:-sdpa}
+read -r -p 'Attention backend [flashinfer/sdpa, default flashinfer]: ' backend; backend=${backend:-flashinfer}
 [[ "$backend" == sdpa || "$backend" == flashinfer ]] || { echo 'Choose sdpa or flashinfer.'; exit 1; }
 read -r -p 'Concurrent scenes / GPUs [2, maximum 7]: ' parallel; parallel=${parallel:-2}
 [[ "$parallel" =~ ^[1-7]$ ]] || { echo 'Choose 1 through 7.'; exit 1; }

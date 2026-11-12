@@ -9,7 +9,7 @@ read -r -e -p 'Dataset root (KITTI dataset/ or VBR parent): ' root
 read -r -e -p 'Output directory (new, absolute path): ' output
 read -r -p 'Weights [ema/raw, default ema]: ' kind; kind=${kind:-ema}
 [[ "$kind" == ema || "$kind" == raw ]] || { echo 'Choose ema or raw.' >&2; exit 1; }
-read -r -p 'Attention backend [sdpa/flashinfer, default sdpa]: ' backend; backend=${backend:-sdpa}
+read -r -p 'Attention backend [flashinfer/sdpa, default flashinfer]: ' backend; backend=${backend:-flashinfer}
 [[ "$backend" == sdpa || "$backend" == flashinfer ]] || { echo 'Choose sdpa or flashinfer.' >&2; exit 1; }
 for path in "$checkpoint" "$root" "$output"; do
     [[ "$path" == /* ]] || { echo 'Use absolute paths.' >&2; exit 1; }
