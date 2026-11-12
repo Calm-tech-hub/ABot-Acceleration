@@ -43,17 +43,21 @@ data:
   width: 504
   tartanground:
     weight: 0
-  # Relative weights from Acc-Recon3R tmp/configs/cluster_eleven.yaml (sum=43.90).
+  # Balanced weights sum to 300: indoor 120 (40%), outdoor 120 (40%), other 60 (20%).
+  # Each pure domain is 50% real / 50% synthetic; sources within each subgroup share equally.
+  # Indoor real: arkit/scannetpp_seq/scannet=20 each; indoor synthetic: ase=60.
+  # Outdoor real: waymo/kitti360=30 each; outdoor synthetic: vkitti2/matrixcity=30 each.
+  # Other: wildrgbd=6 (2%), dl3dv/tartanair=27 each (9%).
   dl3dv:
     root: /starmap/nas182/user/xwx1555005/processed_dl3dv_merged/processed_dl3dv_ours
-    weight: 8.96
+    weight: 27
     min_interval: 1
     max_interval: 20
     batch_size: 1
     num_workers: 4
   waymo:
     root: /starmap/nas182/user/xwx1555005/processed_waymo
-    weight: 5.38
+    weight: 30
     split: null
     min_interval: 1
     max_interval: 8
@@ -61,7 +65,7 @@ data:
     num_workers: 4
   arkit:
     root: /starmap/nas184/process_data/processed_arkitscenes
-    weight: 1.34
+    weight: 20
     camera_only: true
     min_interval: 1
     max_interval: 1
@@ -69,21 +73,21 @@ data:
     num_workers: 4
   scannetpp_seq:
     root: /starmap/nas184/process_data/processed_scannetpp_v2
-    weight: 3.81
+    weight: 20
     min_interval: 1
     max_interval: 1
     batch_size: 1
     num_workers: 4
   wildrgbd:
     root: /path/to/processed_wildrgbd
-    weight: 2.91
+    weight: 6
     min_interval: 1
     max_interval: 4
     batch_size: 1
     num_workers: 4
   scannet:
     root: /starmap/nas184/process_data/processed_scannet
-    weight: 2.46
+    weight: 20
     split: train
     min_interval: 1
     max_interval: 30
@@ -91,7 +95,7 @@ data:
     num_workers: 4
   tartanair:
     root: /starmap/nas/dataset/working/processed_tartanair_1in
-    weight: 6.72
+    weight: 27
     split: null
     min_interval: 1
     max_interval: 20
@@ -99,7 +103,7 @@ data:
     num_workers: 4
   vkitti2:
     root: /starmap/nas/dataset/open_source/vkitti/vkitti2/processed_vkitti
-    weight: 6.27
+    weight: 30
     split: null
     min_interval: 1
     max_interval: 5
@@ -108,7 +112,7 @@ data:
   # These three sources use metric RGB-D manifest exports, not raw/CUT3R layouts.
   kitti360:
     root: /path/to/processed_kitti360
-    weight: 2.02
+    weight: 30
     sampling: fixed
     min_interval: 2
     max_interval: 6
@@ -118,7 +122,7 @@ data:
     num_workers: 4
   ase:
     root: /path/to/processed_ase
-    weight: 2.69
+    weight: 60
     sampling: foldback
     min_interval: 1
     max_interval: 2
@@ -128,7 +132,7 @@ data:
     num_workers: 4
   matrixcity:
     root: /path/to/processed_matrixcity
-    weight: 1.34
+    weight: 30
     sampling: fixed
     min_interval: 1
     max_interval: 1

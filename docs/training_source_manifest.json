@@ -47,8 +47,18 @@
       "commit": "3ebd33dfd5452e57b657bec6376573594a448747",
       "reader_source": "distillation/data.py::PreparedDataset",
       "sampling_source": "distillation/config.py::PREPARED_POLICIES",
-      "weights_source": "configs/cluster_eleven.yaml",
-      "notes": "Reader adapted to the native dataset builder; all sources under data. Native GT loss and trainer retained. Configuration adds compression and optional cluster launch settings."
+      "weights_source": "Initial recipe: configs/cluster_eleven.yaml at the referenced commit. Current recipe: user-specified domain/source balance in configs/train/finetune_16_mix11.yaml.",
+      "notes": "Reader adapted to the native dataset builder; all sources under data. Native GT loss and trainer retained. Configuration adds compression and optional cluster launch settings.",
+      "current_mixture": {
+        "total_weight": 300,
+        "pure_indoor_percent": 40,
+        "pure_outdoor_percent": 40,
+        "real_synthetic_ratio_within_each_pure_domain": "1:1",
+        "wildrgbd_percent": 2,
+        "dl3dv_percent": 9,
+        "tartanair_percent": 9,
+        "within_subgroup": "equal weights per dataset"
+      }
     }
   }
 }

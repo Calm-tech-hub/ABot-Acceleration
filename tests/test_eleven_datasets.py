@@ -21,9 +21,9 @@ from abot_recon.training.config import DATASET_NAMES, DataConfig, TrainConfig, l
 from abot_recon.training.datasets import PreparedDataset
 from abot_recon.training.loss import Pi3Loss, prepare_ground_truth
 
-WEIGHTS = dict(dl3dv=8.96, waymo=5.38, arkit=1.34, scannetpp_seq=3.81,
-               wildrgbd=2.91, scannet=2.46, tartanair=6.72, vkitti2=6.27,
-               kitti360=2.02, ase=2.69, matrixcity=1.34)
+WEIGHTS = dict(dl3dv=27, waymo=30, arkit=20, scannetpp_seq=20,
+               wildrgbd=6, scannet=20, tartanair=27, vkitti2=30,
+               kitti360=30, ase=60, matrixcity=30)
 
 
 def export(root, count=5):
@@ -169,7 +169,16 @@ def test_eleven_config_and_loader_routing(monkeypatch):
     assert cfg.removed == 16 and cfg.feature_kd_weight == 0 and cfg.feature_kd_teacher is None
     enabled = {name: getattr(cfg.data, name).weight for name in DATASET_NAMES if getattr(cfg.data, name).weight > 0}
     assert enabled == WEIGHTS
-    assert sum(enabled.values()) == pytest.approx(43.90)
+    assert sum(enabled.values()) == 300
+    # User recipe: pure indoor/outdoor 40% each, each split 50/50 real/synthetic.
+    assert sum(enabled[n] for n in ("arkit", "scannetpp_seq", "scannet")) == enabled["ase"] == 60
+    assert sum(enabled[n] for n in ("waymo", "kitti360")) == 60
+    assert sum(enabled[n] for n in ("vkitti2", "matrixcity")) == 60
+    assert enabled["wildrgbd"] == 6
+    assert enabled["dl3dv"] == enabled["tartanair"] == 27
+    assert cfg.cluster.nodes * cfg.cluster.gpus_per_node == 32
+    assert cfg.gradient_accumulation_steps == 1
+    assert all(getattr(cfg.data, name).batch_size == 1 for name in enabled)
     assert cfg.data.arkit.camera_only
     received = {}
 
