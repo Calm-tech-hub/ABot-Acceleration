@@ -1,6 +1,6 @@
 {
   "source": "/root/autodl-tmp/ffRecon-train/upstream",
-  "note": "Local ABot upstream snapshot; includes existing loader and trainer fixes. Not a claim of bit-identical official release. Training files copied unchanged.",
+  "note": "Hashes record the original local ABot snapshot, not the current patched files. Native training extensions are documented below; this is not a claim of bit-identical official release.",
   "sha256": {
     "abot_recon/training/__init__.py": "a38e8b4b776ce31e6bd922d04a8e78b72f379527488dd4ba217af5a81163a59d",
     "abot_recon/training/checkpoint.py": "7a71d43626c93fedc54f25bc443e09a785ed4772634f326f591efaa65dbf3769",
@@ -39,5 +39,16 @@
     "abot_recon/training/loss.py": "6ffaa1974a72520c9926ba789c2838d843f98a57a69f6022ca425c74e588a9e5",
     "abot_recon/training/trainer.py": "10aaa219b7bb963b27d426333b876093bad2990d672c5206ee8dd02ea9a34530",
     "abot_recon/training/validation.py": "1fb08fd8cb394810950986a869124f174f8222fe0b508a309e04f44e48b36bcc"
+  },
+  "extensions": {
+    "eleven_datasets": {
+      "source": "https://github.com/Calm-tech-hub/Acc-Recon3R",
+      "ref": "tmp",
+      "commit": "3ebd33dfd5452e57b657bec6376573594a448747",
+      "reader_source": "distillation/data.py::PreparedDataset",
+      "sampling_source": "distillation/config.py::PREPARED_POLICIES",
+      "weights_source": "configs/cluster_eleven.yaml",
+      "notes": "Reader adapted to the native dataset builder; all sources under data. Native GT loss and trainer retained. Configuration adds compression and optional cluster launch settings."
+    }
   }
 }

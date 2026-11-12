@@ -92,6 +92,11 @@ bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
 
 新增 `train.py`，复用本地 ABot 上游的多数据集读取、GT 准备、监督损失和训练器。训练时真正执行删层与可训练线性补偿，支持 4/8/12/16/18 层预算。配置、单卡/多卡命令、验证限制及微调权重推理见 [训练说明](docs/TRAINING.md)。
 
+支持 Acc-Recon3R `tmp` 分支的全部 11 个数据源，包括新增的 KITTI-360、ASE、MatrixCity
+预处理导出接口。使用 `python train.py --config-file configs/train/finetune_16_mix11.yaml`，
+路径、删层预算、训练参数和可选 Slurm 资源均可写入同一 YAML；该配方仅使用原生 GT 监督。
+完整用法、目录格式与四/六/七源到十一源的采样占比见 [11 数据集说明](docs/ELEVEN_DATASETS.md)。
+
 ## 删 18 层权重下载
 
 [remove18-weights-v1 Release](https://github.com/Calm-tech-hub/ABot-Acceleration/releases/tag/remove18-weights-v1) 提供基础权重与分 token 线性补偿，共 9 个分片（每片不超过 512 MiB）。这是校准后的 `b18_c03_typed`，不是微调权重。下载、SHA256 校验和合并步骤见 Release，恢复到 `weights/base/` 与 `weights/pruned_18/` 后即可运行 `--removed 18`。

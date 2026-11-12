@@ -4,22 +4,23 @@ import json
 import os
 import time
 from pathlib import Path
-from accelerate.utils import set_seed
 from abot_recon.training.config import load_config
 from abot_recon.training.data import build_train_loaders, build_validation_loaders
-from abot_recon.training.trainer import run_training, _training_accelerator
-from abot_recon.training.checkpoint import latest_complete_checkpoint, is_complete_checkpoint
-from abot_accel.compression.plan import CompressionPlan
-from .model import build_training_model, compression_metadata
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True)
-    parser.add_argument("--removed", type=int, choices=(4, 8, 12, 16, 18), default=18)
+    parser.add_argument("--config-file", "--config", dest="config", required=True)
+    parser.add_argument("--removed", type=int, choices=(4, 8, 12, 16, 18), default=None,
+                        help="Override YAML removed")
     parser.add_argument("--weights-dir", type=Path)
-    parser.add_argument("--check-data", action="store_true", help="Read one native batch per source, no GPU")
-    args = parser.parse_args()
+    parser.add_argument("--check-data", action="store_true", default=None,
+                        help="Read one native batch per source, no GPU or weights")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     started = time.monotonic()
     previous = started
     def progress(message):
@@ -30,17 +31,31 @@ def main():
         previous = now
     progress("Loading config")
     cfg = load_config(args.config)
-    plan = CompressionPlan.load(args.removed, args.weights_dir)
+    for name in ("removed", "weights_dir", "check_data"):
+        value = getattr(args, name)
+        if value is not None:
+            setattr(cfg, name, str(value) if name == "weights_dir" else value)
     train_loaders, mixed = build_train_loaders(cfg.data, seed=cfg.data_seed, progress=progress)
-    progress("Train loaders ready; preparing validation")
-    validation = build_validation_loaders(cfg.data, seed=cfg.data_seed + 10_000) if cfg.validation_enabled else None
-    if args.check_data:
+    weights = {name: getattr(cfg.data, name).weight for name in train_loaders}
+    total = sum(weights.values())
+    progress("Source probabilities: " + json.dumps({name: weight / total for name, weight in weights.items()}))
+    if cfg.check_data:
         for name, loader in train_loaders.items():
             batch = next(iter(loader))
             print(json.dumps({"dataset": name, "samples": len(loader.dataset),
+                              "weight": weights[name], "probability": weights[name] / total,
                               "frames": len(batch), "image_shape": list(batch[0]["img"].shape),
                               "fields": sorted(batch[0])}), flush=True)
         return
+    from accelerate.utils import set_seed
+    from abot_recon.training.trainer import run_training, _training_accelerator
+    from abot_recon.training.checkpoint import latest_complete_checkpoint, is_complete_checkpoint
+    from abot_accel.compression.plan import CompressionPlan
+    from .model import build_training_model, compression_metadata
+
+    plan = CompressionPlan.load(cfg.removed, cfg.weights_dir)
+    progress("Train loaders ready; preparing validation")
+    validation = build_validation_loaders(cfg.data, seed=cfg.data_seed + 10_000) if cfg.validation_enabled else None
     progress("Initializing distributed training")
     accelerator = _training_accelerator(cfg)
     progress(f"Distributed ready: {accelerator.num_processes} ranks")

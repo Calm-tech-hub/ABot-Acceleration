@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$PROJECT_DIR"
+train_args=(--config-file "${TRAIN_CONFIG:-configs/train/finetune_18.yaml}")
+if [[ -n "${TRAIN_REMOVED:-}" ]]; then
+    train_args+=(--removed "$TRAIN_REMOVED")
+fi
 exec "$TRAIN_PYTHON" -u -m torch.distributed.run \
     --nnodes="$SLURM_NNODES" \
     --nproc_per_node="$GPUS_PER_NODE" \
@@ -9,4 +13,4 @@ exec "$TRAIN_PYTHON" -u -m torch.distributed.run \
     --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
     --rdzv_id="$SLURM_JOB_ID" \
     --max_restarts=0 \
-    train.py --config "${TRAIN_CONFIG:-configs/train/finetune_18.yaml}" --removed "${TRAIN_REMOVED:-18}"
+    train.py "${train_args[@]}"

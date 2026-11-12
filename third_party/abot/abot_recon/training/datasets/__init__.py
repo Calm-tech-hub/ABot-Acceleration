@@ -6,6 +6,7 @@ from .dynamic_replica import DynamicReplica
 from .hypersim_seq import HyperSimSeq
 from .mvs_synth import MVSSynth
 from .pointodyssey import PointOdyssey
+from .prepared import PreparedDataset
 from .scannet import ScanNet
 from .scannetpp_seq import ScanNetPPSeq
 from .spring import Spring
@@ -22,4 +23,5 @@ __all__ = [
     "DynamicReplica", "UASOL", "ARKitHR", "WildRGBD", "UnrealStereo4KSeq",
     "ScanNet", "Waymo", "VirtualKITTI2",
     "HyperSimSeq", "BlendedMVSSeq", "ARKitScenes", "ScanNetPPSeq",
+    "PreparedDataset",
 ]

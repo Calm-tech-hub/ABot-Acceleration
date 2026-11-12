@@ -1,0 +1,139 @@
+# Native ABot GT fine-tuning: remove 16 of 36 blocks + trainable linear compensation.
+# Fill all dataset roots below, then pass only --config-file to train.py.
+removed: 16
+weights_dir: weights
+pretrained: ${weights_dir}/base/abot_recon.safetensors
+output_dir: outputs/finetune/remove16_mix11
+student_init: null
+resume: null
+auto_resume: false
+check_data: false
+feature_kd_weight: 0.0
+feature_kd_teacher: null
+trainable_scope: all
+enable_confidence: false
+activation_checkpointing: false
+epochs: 20
+steps_per_epoch: 800
+gradient_accumulation_steps: 1
+learning_rate: 1.0e-6
+gate_learning_rate: 1.0e-6
+corr_learning_rate: 1.0e-6
+confidence_learning_rate: 1.0e-6
+compensation_learning_rate: 1.0e-6
+mixed_precision: bf16
+local_window_frames: 12
+max_frames: 22000
+checkpoint_every_epochs: 1
+ema_enabled: true
+validation_enabled: false
+# Optional Slurm submission: python cluster/submit_config.py --config-file THIS_FILE
+cluster:
+  nodes: 1
+  gpus_per_node: 4
+  cpus_per_gpu: 6
+  time_limit: '24:00:00'
+  account: null
+  partition: null
+  exclude: null
+  python: null  # null uses the currently activated Python
+data:
+  num_frames: 32
+  height: 280
+  width: 504
+  tartanground:
+    weight: 0
+  # Relative weights from Acc-Recon3R tmp/configs/cluster_eleven.yaml (sum=43.90).
+  dl3dv:
+    root: /starmap/nas182/user/xwx1555005/processed_dl3dv_merged/processed_dl3dv_ours
+    weight: 8.96
+    min_interval: 1
+    max_interval: 20
+    batch_size: 1
+    num_workers: 4
+  waymo:
+    root: /starmap/nas182/user/xwx1555005/processed_waymo
+    weight: 5.38
+    split: null
+    min_interval: 1
+    max_interval: 8
+    batch_size: 1
+    num_workers: 4
+  arkit:
+    root: /starmap/nas184/process_data/processed_arkitscenes
+    weight: 1.34
+    camera_only: true
+    min_interval: 1
+    max_interval: 1
+    batch_size: 1
+    num_workers: 4
+  scannetpp_seq:
+    root: /starmap/nas184/process_data/processed_scannetpp_v2
+    weight: 3.81
+    min_interval: 1
+    max_interval: 1
+    batch_size: 1
+    num_workers: 4
+  wildrgbd:
+    root: /path/to/processed_wildrgbd
+    weight: 2.91
+    min_interval: 1
+    max_interval: 4
+    batch_size: 1
+    num_workers: 4
+  scannet:
+    root: /starmap/nas184/process_data/processed_scannet
+    weight: 2.46
+    split: train
+    min_interval: 1
+    max_interval: 30
+    batch_size: 1
+    num_workers: 4
+  tartanair:
+    root: /starmap/nas/dataset/working/processed_tartanair_1in
+    weight: 6.72
+    split: null
+    min_interval: 1
+    max_interval: 20
+    batch_size: 1
+    num_workers: 4
+  vkitti2:
+    root: /starmap/nas/dataset/open_source/vkitti/vkitti2/processed_vkitti
+    weight: 6.27
+    split: null
+    min_interval: 1
+    max_interval: 5
+    batch_size: 1
+    num_workers: 4
+  # These three sources use metric RGB-D manifest exports, not raw/CUT3R layouts.
+  kitti360:
+    root: /path/to/processed_kitti360
+    weight: 2.02
+    sampling: fixed
+    min_interval: 2
+    max_interval: 6
+    allow_repeat: false
+    max_refetch: 15
+    batch_size: 1
+    num_workers: 4
+  ase:
+    root: /path/to/processed_ase
+    weight: 2.69
+    sampling: foldback
+    min_interval: 1
+    max_interval: 2
+    allow_repeat: true
+    max_refetch: 15
+    batch_size: 1
+    num_workers: 4
+  matrixcity:
+    root: /path/to/processed_matrixcity
+    weight: 1.34
+    sampling: fixed
+    min_interval: 1
+    max_interval: 1
+    allow_repeat: false
+    max_refetch: 15
+    batch_size: 1
+    num_workers: 4
+# Unspecified optimizer, augmentation and loss parameters retain native defaults.

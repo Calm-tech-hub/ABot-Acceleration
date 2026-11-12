@@ -2,6 +2,9 @@
 
 目标：从现有删层＋线性补偿权重继续训练，先使用原生 GT 监督，不加入 ffRecon 的教师蒸馏损失。支持删除 4、8、12、16、18 层。
 
+11 数据源与单 YAML 用法见 [11 数据集说明](ELEVEN_DATASETS.md)。新配置
+`configs/train/finetune_16_mix11.yaml` 可直接用 `--config-file` 传入，旧 `--config` 仍兼容。
+
 ## 代码归属
 
 ```text

@@ -74,3 +74,16 @@ bash cluster/submit_eval_7scenes.sh
 复用原生 ABot 的七条 `seq-01`、Sim(3)+ICP 和 CD/F1 评测，支持原版与删层微调 checkpoint。每条序列一张 GPU，默认最多并行 2 条，可选 1–7。包含节点指定/排除、主机内存申请、SDPA/FlashInfer 选择、逐帧日志及全部成功后的自动汇总。
 
 先准备 RGB 配准深度 `*.depth.proj.png`。完整步骤见 [7Scenes 评测说明](../docs/EVALUATION_7SCENES.md)。原 KITTI/VBR 提交入口不变。
+
+## 单 YAML 无交互提交
+
+填写 `configs/train/finetune_16_mix11.yaml` 的数据路径、模型路径和 `cluster` 资源配置后：
+
+```bash
+python cluster/submit_config.py --config-file /absolute/path/train.yaml --dry-run
+python cluster/submit_config.py --config-file /absolute/path/train.yaml
+```
+
+该入口使用 YAML 中的 `removed`，不读取旧 `TRAIN_REMOVED` 环境覆盖值。
+原交互式提交脚本仍兼容。接口、采样占比和目标机器预检步骤见
+[11 数据集说明](../docs/ELEVEN_DATASETS.md)。
