@@ -1,0 +1,67 @@
+# 7-Scenes 相机位姿评测（ATE / RPE）
+
+使用与 KITTI/VBR 相同的 `evaluate.py` 和 `cluster/submit_eval.sh`。
+只读取 RGB 与相机 c2w pose，不需要深度、点云、TSDF 或配准预处理。
+
+## 数据目录
+
+```text
+7SCENES_ROOT/
+  chess/
+    TestSplit.txt             # sequence1 / sequence2 等官方条目
+    TrainSplit.txt
+    seq-01/
+      frame-000000.color.png
+      frame-000000.pose.txt    # 4×4 c2w，平移单位 m
+      ...
+  fire/                       # 同样的结构
+  heads/
+  office/
+  pumpkin/
+  redkitchen/
+  stairs/
+```
+
+读取七个场景各自 `TestSplit.txt` 中列出的全部序列。序列必须已解压。
+按帧号读取全部 RGB，stride=1；逐帧匹配同名 `.pose.txt`。
+缺失 pose、非有限 pose、非连续帧号及重复 split 条目会报错，不静默删除帧。
+官方划分下通常为 18 条测试序列、17,000 帧；任务数以实际 split 内容为准。
+
+## 集群提交
+
+在已验证的 ABot 推理环境中安装 `requirements-eval.txt`。
+YAML 提交还使用训练环境已有的 OmegaConf。
+复制并填写 `configs/eval/7scenes_pose.yaml` 的路径、权重及资源设置，然后执行：
+
+```bash
+python evaluate.py --dataset 7scenes --root /absolute/path/7scenes \
+  --checkpoint /absolute/path/checkpoint-0020 --output /absolute/path/new_results --check-data
+
+bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml --dry-run
+bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
+```
+
+也可运行 `bash cluster/submit_eval.sh`，交互选择 `7scenes`。
+每条测试序列一个 Slurm 数组任务，各申请一张 GPU；模板最多并行 2 条。
+提交前会检查 RGB/pose 并自动计算数组大小。`--dry-run` 不申请 GPU。
+此入口加载原有微调导出的 EMA/raw checkpoint，使用对应 `compression.json`；
+权重及 compensation 文件要求与 KITTI/VBR 相同，见 [EVALUATION.md](EVALUATION.md)。
+
+## 指标与输出
+
+- 每条序列独立初始化 KV 和相机状态，不跨序列连续推理。
+- 预处理、BF16 推理、SDPA/FlashInfer 选择均复用 KITTI/VBR。
+- 每条完整序列单独做一次包含尺度校正的 Sim(3) 对齐。
+- `ate_m`：对齐后位置 ATE RMSE，单位 m。
+- `rpe_translation_m`：对齐后相邻帧相对位姿的平移 RPE RMSE，单位 m。
+- `rpe_rotation_deg`：对齐后相邻帧旋转 RPE RMSE，单位度。
+- `summary.json` 的 `macro` 是测试序列指标的算术平均，不按帧数加权，
+  也不是先平均场景内序列再平均七个场景。`scenes` 字段沿用共用入口命名，计测试序列数。
+
+Slurm 输出在 `scenes/chess_seq-XX/` 等目录中保存原始 `poses.npy` 和 `metrics.json`。
+全部任务成功后生成 `per_scene.csv`、`summary.json`。
+`protocol.json` 记录数据路径、划分文件、帧数、权重和对齐协议。
+输出目录必须是新路径，避免混合不同运行结果。
+
+这是官方测试序列上的连续轨迹评测，不是原始单帧重定位的 5cm/5° 成功率协议。
+CPU 合成数据检查不代表真实 checkpoint 的集群 GPU 精度验证。

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Evaluate a native fine-tuning checkpoint on all KITTI or aligned VBR scenes."""
+"""Evaluate checkpoint poses on KITTI, aligned VBR, or official 7Scenes test sequences."""
 import argparse
 import csv
-import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -13,14 +12,13 @@ import abot_accel
 import numpy as np
 import torch
 from tqdm import tqdm
-from abot_recon.preprocessing import iter_preprocessed
 from abot_accel.compression.plan import CompressionPlan
-from abot_accel.training.model import load_finetuned_model, read_checkpoint_metadata
 from abot_accel.evaluation.data import scenes, pose_metrics
 
 
 @torch.inference_mode()
 def predict(model, paths, name):
+    from abot_recon.preprocessing import iter_preprocessed
     if len(paths) > model.paged_max_total_frames:
         raise ValueError(f'{name}: exceeds position capacity')
     model._ensure_paged_manager(H=280, W=504, dtype=torch.bfloat16, device=torch.device('cuda'))
@@ -39,6 +37,7 @@ def predict(model, paths, name):
 
 def aggregate_parallel(output, dataset, expected):
     """Let the last completed scene atomically build the dataset summary."""
+    import fcntl
     lock_path = output / '.aggregate.lock'
     with lock_path.open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -66,7 +65,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--checkpoint', type=Path, required=True, help='checkpoint-XXXX directory containing exported weights')
     p.add_argument('--raw', action='store_true', help='Use online weights instead of EMA')
-    p.add_argument('--dataset', choices=['kitti', 'vbr'], required=True)
+    p.add_argument('--dataset', choices=['kitti', 'vbr', '7scenes'], required=True)
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--check-data', action='store_true', help='Check scene/GT counts without loading a model')
@@ -82,6 +81,7 @@ def main():
         print(f"{r['name']}: {len(r['images'])} frames", flush=True)
     if args.check_data:
         return
+    from abot_accel.training.model import load_finetuned_model, read_checkpoint_metadata
     parallel = args.scene_index is not None
     if parallel:
         if args.expected_scenes != len(all_records):
@@ -112,6 +112,13 @@ def main():
                     backend=backend, input_mode='framewise CPU loading; no FPS measurement',
                     scenes=[dict(name=r['name'], frames=len(r['images']), first=str(r['images'][0]),
                                  last=str(r['images'][-1]), gt_file=str(r['gt_file'])) for r in all_records])
+    if args.dataset == '7scenes':
+        protocol.update(split='official TestSplit.txt per scene',
+                        alignment='one Sim(3) per full test sequence',
+                        aggregate='unweighted test-sequence mean',
+                        gt_format='frame-matched *.pose.txt, c2w, translation in meters')
+        for entry, record in zip(protocol['scenes'], all_records):
+            entry['split_file'] = str(record['split_file'])
     if not parallel or args.scene_index == 0:
         (args.output / 'protocol.json').write_text(json.dumps(protocol, indent=2) + '\n')
     print(f'Loading {weights}', flush=True)
@@ -120,7 +127,7 @@ def main():
     rows = []
     for r in records:
         scene_output = args.output / 'scenes' / r['name'] if parallel else args.output
-        if scene_output.exists() and any(scene_output.iterdir()):
+        if parallel and scene_output.exists() and any(scene_output.iterdir()):
             raise ValueError(f'Existing scene result is not overwritten: {scene_output}')
         scene_output.mkdir(parents=True, exist_ok=True)
         pred = predict(model, r['images'], r['name'])

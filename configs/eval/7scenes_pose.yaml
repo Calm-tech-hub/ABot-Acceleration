@@ -1,0 +1,15 @@
+# Edit these absolute cluster paths, then submit with cluster/submit_eval.sh.
+checkpoint: "/path/to/checkpoint-0020"
+dataset: "7scenes"
+root: "/path/to/7scenes"
+output: "/path/to/eval/7scenes_pose_ema"
+weights: "ema"
+backend: "sdpa"
+cluster:
+  account: "riemann"
+  partition: "gpu_A6000_1"
+  exclude: "node108,node110,node162,node114"
+  cpus_per_task: 4
+  time_limit: "24:00:00"
+  max_parallel: 2
+  python: null

@@ -16,7 +16,7 @@ Without --config-file, use the original interactive prompts.
 YAML (requires OmegaConf from the training environment):
 
 checkpoint: "/path/to/training/output/checkpoint-0020"
-dataset: "kitti"  # kitti or vbr
+dataset: "kitti"  # kitti, vbr or 7scenes
 root: "/path/to/kitti/dataset"
 output: "/path/to/evaluation/kitti_ema"
 weights: "ema"  # ema or raw
@@ -93,21 +93,30 @@ PY
     done < "$config_values"
 else
     read -r -e -p 'Checkpoint directory (absolute path): ' checkpoint
-    read -r -p 'Dataset [kitti/vbr]: ' dataset
-    read -r -e -p 'Dataset root (KITTI dataset/ or VBR parent): ' root
+    read -r -p 'Dataset [kitti/vbr/7scenes]: ' dataset
+    read -r -e -p 'Dataset root (KITTI dataset/, VBR parent, or 7Scenes parent): ' root
     read -r -e -p 'Output directory (new, absolute path): ' output
     read -r -p 'Weights [ema/raw, default ema]: ' kind; kind=${kind:-ema}
     read -r -p 'Attention backend [sdpa/flashinfer, default sdpa]: ' backend; backend=${backend:-sdpa}
     read -r -p 'Time limit [24:00:00]: ' limit; limit=${limit:-24:00:00}
 fi
-[[ "$dataset" == kitti || "$dataset" == vbr ]] || { echo 'Choose kitti or vbr.' >&2; exit 1; }
+[[ "$dataset" == kitti || "$dataset" == vbr || "$dataset" == 7scenes ]] || { echo 'Choose kitti, vbr or 7scenes.' >&2; exit 1; }
 [[ "$kind" == ema || "$kind" == raw ]] || { echo 'Choose ema or raw.' >&2; exit 1; }
 [[ "$backend" == sdpa || "$backend" == flashinfer ]] || { echo 'Choose sdpa or flashinfer.' >&2; exit 1; }
 for path in "$checkpoint" "$root" "$output"; do
     [[ "$path" == /* ]] || { echo 'Use absolute checkpoint/root/output paths.' >&2; exit 1; }
 done
 [[ -x "$python" ]] || { printf 'Python is not executable: %s\n' "$python" >&2; exit 1; }
-if [[ "$dataset" == kitti ]]; then scenes=11; else scenes=7; fi
+if [[ "$dataset" == 7scenes ]]; then
+    # Derive the array size from the actual official test splits, not seven rooms.
+    scenes=$("$python" - "$project" "$root" <<'PY'
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(sys.argv[1]) / 'src'))
+from abot_accel.evaluation.data import scenes
+print(len(scenes('7scenes', sys.argv[2])))
+PY
+    )
+elif [[ "$dataset" == kitti ]]; then scenes=11; else scenes=7; fi
 parallel=${parallel:-$scenes}
 if [[ -e "$output" ]]; then
     echo "Output path already exists; choose a new path: $output" >&2

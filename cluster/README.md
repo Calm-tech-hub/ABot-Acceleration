@@ -65,6 +65,18 @@ Output: `/starmap/nas182/user/xwx1555005/abot_accel_finetune/remove18_mix7`.
 This initializes from the original ABot + remove18 compensation, not an earlier
 fine-tuned checkpoint. Auto-resume only searches this new output directory.
 
+## 7Scenes 位姿评测
+
+填写 `configs/eval/7scenes_pose.yaml` 后运行：
+
+```bash
+bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml
+```
+
+只读取官方 TestSplit 中的 RGB 和 pose，计算 `ate_m`、`rpe_translation_m`、
+`rpe_rotation_deg`。每条序列一张 GPU，模板最多并行 2 条，无需深度预处理。
+见 [7Scenes 位姿评测说明](../docs/EVALUATION_7SCENES_POSE.md)。
+
 ## 7Scenes 点云评测
 
 ```bash

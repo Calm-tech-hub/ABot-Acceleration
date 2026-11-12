@@ -1,4 +1,4 @@
-# KITTI / VBR checkpoint evaluation
+# KITTI / VBR / 7Scenes checkpoint pose evaluation
 
 ## Cluster launch
 
@@ -12,7 +12,7 @@ bash cluster/submit_eval.sh
 The script requests one GPU via Slurm (`riemann`, `gpu_A6000_1`). Enter:
 
 - Checkpoint directory: a completed `checkpoint-XXXX` from native fine-tuning.
-- Dataset: `kitti` or `vbr`.
+- Dataset: `kitti`, `vbr`, or `7scenes`.
 - Data root: the relocated KITTI `dataset/` folder or VBR parent folder.
 - Output: a new absolute directory, separate from training outputs.
 - Weights: `ema` (default) or `raw`.
@@ -86,6 +86,11 @@ to rerun. Preserve partial outputs for inspection if a job fails. Training can r
 other allocated GPUs; do not use this quality runner as a concurrent speed benchmark.
 
 ## 7Scenes indoor reconstruction
+
+For **ATE / RPE pose-only** evaluation on official test sequences, select `7scenes`
+in the shared launcher, or submit `configs/eval/7scenes_pose.yaml` with
+`bash cluster/submit_eval.sh --config-file /absolute/path/7scenes_pose.yaml`.
+Only RGB and pose files are required. See [EVALUATION_7SCENES_POSE.md](EVALUATION_7SCENES_POSE.md).
 
 For native CD/F1 evaluation (not ATE/RPE), use `bash cluster/submit_eval_7scenes.sh`.
 See [EVALUATION_7SCENES.md](EVALUATION_7SCENES.md) for data registration, dependencies, checkpoint selection and result paths.
