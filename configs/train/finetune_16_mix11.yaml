@@ -35,7 +35,7 @@ cluster:
   time_limit: '24:00:00'
   account: null
   partition: null
-  exclude: null
+  exclude: "node108,node110,node162,node114"
   python: null  # null uses the currently activated Python
 data:
   num_frames: 32
