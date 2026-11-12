@@ -14,7 +14,10 @@ def rope_nhd(X,F,Y,N:tl.constexpr,H:tl.constexpr,T:tl.constexpr,D:tl.constexpr,S
     tl.store(Y+out,ac-zs,valid);tl.store(Y+out+1,ass+zc,valid)
 def fused(x,freqs):
     assert x.dtype==torch.bfloat16 and x.ndim==4
-    b,h,t,d=x.shape;f=torch.view_as_real(freqs).reshape(t,d//2,2)
+    # RoPE frequencies are complex128. Older Triton cannot lower fp64 -> bf16.
+    # Match native apply_rotary_emb: round cos/sin to x.dtype using PyTorch,
+    # then let Triton load BF16. Avoid fp64 -> fp32 -> bf16 double rounding.
+    b,h,t,d=x.shape;f=torch.view_as_real(freqs).reshape(t,d//2,2).to(x.dtype)
     y=torch.empty((b,t,h,d),device=x.device,dtype=x.dtype);n=b*h*t*d//2
     rope_nhd[(triton.cdiv(n,256),)](x,f,y,n,h,t,d,*x.stride(),*f.stride()[:2],256,enable_fp_fusion=False)
     return y.permute(0,2,1,3)
