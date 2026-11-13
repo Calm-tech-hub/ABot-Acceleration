@@ -1,6 +1,6 @@
 # Add to the existing ABot inference environment; retain torch/torchvision/CUDA.
 numpy>=1.24,<2
-pycolmap
+pycolmap>=3.10,<5
 tifffile
 evo>=1.30,<2
 open3d>=0.18,<0.20

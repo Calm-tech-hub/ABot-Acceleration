@@ -52,6 +52,10 @@ class CustomEvaluationTests(unittest.TestCase):
                                       manifest=manifest, depth_factor=1., depth_kind="z")
             custom.prepare(args)
             data = json.loads(manifest.read_text())
+            self.assertEqual(data["cameras"]["1"]["model"], "PINHOLE")
+            restored_camera = custom.camera_from_spec(data["cameras"]["1"])
+            np.testing.assert_allclose(restored_camera.calibration_matrix(),
+                                       [[50, 0, 32], [0, 50, 18], [0, 0, 1]])
             self.assertEqual(len(data["sequences"]), 2)
             first = data["sequences"][0]["frames"]
             self.assertEqual([r["number"] for r in first], [0, 1, 2, 3])

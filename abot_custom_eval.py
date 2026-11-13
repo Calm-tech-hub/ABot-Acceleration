@@ -128,7 +128,8 @@ def prepare(args):
         raise ValueError(f"No TIFF depth images: {depth_dir}")
     cameras = {}
     for cid, camera in reconstruction.cameras.items():
-        cameras[str(cid)] = dict(model=camera.model_name, width=camera.width,
+        # CameraModelId.name is available in both pycolmap 3.10 and 4.x.
+        cameras[str(cid)] = dict(model=camera.model.name, width=camera.width,
                                   height=camera.height, params=camera.params.tolist(),
                                   K=camera.calibration_matrix().tolist())
     grouped = defaultdict(list)

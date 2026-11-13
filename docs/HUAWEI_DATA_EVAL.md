@@ -13,6 +13,8 @@ git pull --ff-only
 
 激活原来能运行 ABot 推理的环境，保留已有 torch、torchvision、CUDA、FlashInfer。若依赖不齐，可在继承该环境的独立 venv 安装：
 
+服务器已有 pycolmap 3.10.0 可直接使用，不需要升级。相机模型名使用 3.10/4.x 共有的 CameraModelId.name，位姿兼容 cam_from_world 的属性和方法形式。
+
 ```bash
 python -m venv --system-site-packages /path/to/custom-eval-env
 source /path/to/custom-eval-env/bin/activate
