@@ -1,4 +1,4 @@
-"""Frozen original ABot supervises only the shared decoder input."""
+"""Frozen original ABot supervises final backbone and camera decoder features."""
 import torch
 from abot_recon.model import build_released_network
 from abot_recon.checkpoint import checkpoint_has_prefix, load_model_checkpoint
@@ -24,8 +24,10 @@ def build_teacher(cfg, device):
         use_chunk_flex_attention=True, use_chunk_flex_compile=True,
     )
     load_model_checkpoint(model, cfg.feature_kd_teacher)
-    # These modules are never called by features_only; no need to keep them on GPU.
+    # features_only skips prediction heads; camera KD still needs its decoder.
     for name in ("camera_decoder", "camera_head", "point_decoder", "point_head", "conf_decoder", "conf_head"):
+        if name == "camera_decoder" and cfg.camera_feature_kd_weight:
+            continue
         if hasattr(model, name):
             delattr(model, name)
     return model.requires_grad_(False).eval().to(device)

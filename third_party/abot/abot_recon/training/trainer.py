@@ -206,6 +206,7 @@ def configure_trainable_scope(
     scope: str,
     *,
     train_confidence: bool = False,
+    freeze_rotation_refiner: bool = False,
 ) -> list[str]:
     """Apply a fine-tuning scope while keeping the image encoder frozen."""
     trained = []
@@ -216,6 +217,8 @@ def configure_trainable_scope(
             token in name for token in (".conf_decoder.", ".conf_head.")
         )
         if is_encoder:
+            enabled = False
+        elif freeze_rotation_refiner and ".rot_correction." in f".{name}":
             enabled = False
         elif is_confidence:
             enabled = bool(train_confidence)
@@ -234,6 +237,11 @@ def configure_trainable_scope(
             trained.append(name)
     if not trained:
         raise RuntimeError(f"trainable_scope={scope!r} selected no parameters")
+    if freeze_rotation_refiner:
+        refiner = getattr(getattr(model, "camera_head", None), "rot_correction", None)
+        if refiner is None:
+            raise ValueError("freeze_rotation_refiner requires camera_head.rot_correction")
+        refiner.eval()
     return trained
 
 
@@ -280,6 +288,9 @@ def build_optimizer(model: torch.nn.Module, cfg: TrainConfig) -> AdamW:
 def build_criterion(cfg: TrainConfig) -> Pi3Loss:
     loss = cfg.loss
     camera = CameraLossConfig(
+        pose_loss=loss.camera_pose_loss,
+        raw_pose_weight=loss.camera_raw_pose_weight,
+        refined_pose_weight=loss.camera_refined_pose_weight,
         alpha_translation=loss.camera_alpha_translation,
         alpha_rotation=loss.camera_alpha_rotation,
         max_pair_distance=loss.camera_max_pair_distance,
@@ -384,7 +395,10 @@ def run_training(
         model,
         cfg.trainable_scope,
         train_confidence=cfg.enable_confidence,
+        freeze_rotation_refiner=cfg.freeze_rotation_refiner,
     )
+    if cfg.freeze_rotation_refiner:
+        accelerator.print("Rotation refiner frozen; parameters excluded from the optimizer.")
     criterion = criterion or build_criterion(cfg)
     optimizer = build_optimizer(model, cfg)
     accelerator.print(f"Trainable scope: {cfg.trainable_scope}; parameters: "
@@ -423,7 +437,7 @@ def run_training(
             accelerator.print("[EMA-RESUME] no EMA state; initialized from restored online weights")
 
     teacher = None
-    if cfg.feature_kd_weight:
+    if cfg.feature_kd_weight or cfg.camera_feature_kd_weight:
         from abot_accel.training.distillation import build_teacher, feature_loss
         accelerator.print("Loading frozen feature teacher")
         teacher = build_teacher(cfg, accelerator.device)
@@ -436,6 +450,8 @@ def run_training(
     }, console=False)
     for epoch in range(start_epoch, cfg.epochs):
         model.train()
+        if cfg.freeze_rotation_refiner:
+            raw_model.camera_head.rot_correction.eval()
         mixed_loader.set_epoch(epoch)
         _force_zero_grad(optimizer)
         window_reason, window_overflow, window_had_backward = None, False, False
@@ -454,18 +470,31 @@ def run_training(
                 if teacher is not None:
                     with torch.no_grad(), accelerator.autocast():
                         target = teacher(images, causal_global_attn=True, long_sequence_parallel=True,
-                                         streaming_inference=False, features_only=True)["backbone_features"]
+                                         streaming_inference=False, features_only=True,
+                                         return_camera_features=bool(cfg.camera_feature_kd_weight))
                 prediction = model(images, causal_global_attn=True, long_sequence_parallel=True,
-                                   streaming_inference=False, return_features=teacher is not None)
+                                   streaming_inference=False, return_features=teacher is not None,
+                                   return_camera_features=bool(cfg.camera_feature_kd_weight))
                 features = prediction.pop("backbone_features", None)
+                camera_features = prediction.pop("camera_features", None)
                 loss, metrics = criterion(prediction, batch)
                 if teacher is not None:
-                    kd = feature_loss(features, target, teacher.patch_start_idx)
+                    kd_backbone = (
+                        feature_loss(features, target["backbone_features"], teacher.patch_start_idx)
+                        if cfg.feature_kd_weight else loss.new_zeros(())
+                    )
+                    kd_camera = (
+                        feature_loss(camera_features, target["camera_features"], teacher.patch_start_idx)
+                        if cfg.camera_feature_kd_weight else loss.new_zeros(())
+                    )
+                    kd = cfg.feature_kd_weight * kd_backbone + cfg.camera_feature_kd_weight * kd_camera
                     metrics["gt"] = loss.detach()
-                    metrics["kd"] = kd.detach()
-                    loss = loss + cfg.feature_kd_weight * kd
+                    metrics["kd"] = kd_backbone.detach()
+                    metrics["kd_camera"] = kd_camera.detach()
+                    metrics["kd_weighted"] = kd.detach()
+                    loss = loss + kd
                     metrics["loss"] = loss.detach()
-                    del target, features, kd
+                    del target, features, camera_features, kd, kd_backbone, kd_camera
                 detached_loss = loss.detach()
                 local_nonfinite_loss = not bool(
                     torch.isfinite(detached_loss).all().item()
@@ -567,7 +596,7 @@ def run_training(
                     f"[TRAIN-SKIP] epoch={epoch + 1} step={step_in_epoch + 1} "
                     f"reason={skip_reason}{detail}"
                 )
-            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd") if key in record})
+            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd", "kd_camera") if key in record})
             if accelerator.sync_gradients:
                 summary = {f"train/{key}": value
                            for key, value in _mean_metrics(accelerator, window_records).items()}

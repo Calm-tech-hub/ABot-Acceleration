@@ -26,6 +26,13 @@ def training_plan(cfg) -> dict:
     if cfg.feature_kd_weight:
         plan.update(feature_kd_weight=cfg.feature_kd_weight,
                     feature_kd_teacher=cfg.feature_kd_teacher)
+    if cfg.camera_feature_kd_weight or cfg.freeze_rotation_refiner or cfg.loss.camera_pose_loss != "native":
+        plan.update(teacher_supervision_version=1, trainable_scope=cfg.trainable_scope,
+                    feature_kd_weight=cfg.feature_kd_weight,
+                    camera_feature_kd_weight=cfg.camera_feature_kd_weight,
+                    feature_kd_teacher=cfg.feature_kd_teacher,
+                    freeze_rotation_refiner=cfg.freeze_rotation_refiner,
+                    num_frames=cfg.data.num_frames, loss=asdict(cfg.loss))
     return plan
 
 
@@ -157,7 +164,7 @@ def save_checkpoint(accelerator, model, ema, output, epoch, optimizer_step, sche
             (temporary / "training_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
             scaler = accelerator.scaler is not None
             required = _required_files(temporary, accelerator.num_processes, ema is not None, scaler)
-            files = {str(path.relative_to(temporary)): path.stat().st_size
+            files = {path.relative_to(temporary).as_posix(): path.stat().st_size
                      for path in temporary.rglob("*") if path.is_file()}
             manifest = {"version": 1, "world_size": accelerator.num_processes,
                         "ema_enabled": ema is not None, "scaler_enabled": scaler,

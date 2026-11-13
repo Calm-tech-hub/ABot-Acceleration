@@ -59,6 +59,15 @@
         "tartanair_percent": 9,
         "within_subgroup": "equal weights per dataset"
       }
+    },
+    "teacher_supervision": {
+      "base_commit": "2aefde8b553491ad77e9ce31f1995875de1c2234",
+      "config": "configs/train/finetune_16_mix11_teacher.yaml",
+      "reference_loss_source": "Acc-Recon3R tmp 3ebd33d distillation/losses.py",
+      "features": "Teacher-energy-normalized MSE; special/patch groups balanced; backbone and camera each 0.02.",
+      "pose": "Raw adjacent GT plus refined GT pairs with gaps 1..11, averaged; matrix MSE 2500 and normalized Smooth L1 1; raw/refined outer weights 1/0.25.",
+      "freeze": "camera_head.rot_correction parameters excluded from optimizer and trainable-only EMA; gradients through inputs retained.",
+      "notes": "Original GT-only configs and cluster startup unchanged. New loss fields enter resume signature. Checkpoint manifests use portable POSIX separators."
     }
   }
 }

@@ -628,6 +628,7 @@ class ABotReconNetwork(Pi3):
         streaming_inference: bool = False,
         return_features: bool = False,
         features_only: bool = False,
+        return_camera_features: bool = False,
     ) -> Dict[str, Any]:
         if causal_global_attn is None:
             causal_global_attn = self.causal_global_attn
@@ -663,7 +664,10 @@ class ABotReconNetwork(Pi3):
         )
 
         if features_only:
-            return {"backbone_features": hidden}
+            features = {"backbone_features": hidden}
+            if return_camera_features:
+                features["camera_features"] = self.camera_decoder(hidden, xpos=pos)
+            return features
 
         new_ref_hidden: Optional[torch.Tensor] = None
         if self.use_global_points:
@@ -751,6 +755,8 @@ class ABotReconNetwork(Pi3):
             out["camera_state"] = new_camera_state
         if return_features:
             out["backbone_features"] = hidden
+        if return_camera_features:
+            out["camera_features"] = camera_hidden
         return out
 
     @staticmethod

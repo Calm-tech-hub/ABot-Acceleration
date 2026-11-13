@@ -218,6 +218,9 @@ class DataConfig:
 @dataclass
 class LossConfig:
     camera_weight: float = 0.1
+    camera_pose_loss: str = "native"
+    camera_raw_pose_weight: float = 1.0
+    camera_refined_pose_weight: float = 0.25
     camera_alpha_translation: float = 100.0
     camera_alpha_rotation: float = 1.0
     camera_max_pair_distance: int = 11
@@ -259,7 +262,9 @@ class TrainConfig:
     check_data: bool = False
     cluster: ClusterConfig = field(default_factory=ClusterConfig)
     feature_kd_weight: float = 0.0
+    camera_feature_kd_weight: float = 0.0
     feature_kd_teacher: str | None = None
+    freeze_rotation_refiner: bool = False
     student_init: str | None = None
     activation_checkpointing: bool = False
     pretrained: str = "checkpoints/abot_recon.safetensors"
@@ -316,10 +321,20 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("cluster.rendezvous_timeout must be positive seconds")
     if cfg.cluster.nccl_ib_disable not in {None, 0, 1}:
         raise ValueError("cluster.nccl_ib_disable must be null, 0 or 1")
-    if not math.isfinite(cfg.feature_kd_weight) or cfg.feature_kd_weight < 0:
-        raise ValueError("feature_kd_weight must be finite and nonnegative")
-    if cfg.feature_kd_weight and not cfg.feature_kd_teacher:
+    for name in ("feature_kd_weight", "camera_feature_kd_weight"):
+        if not math.isfinite(getattr(cfg, name)) or getattr(cfg, name) < 0:
+            raise ValueError(f"{name} must be finite and nonnegative")
+    if (cfg.feature_kd_weight or cfg.camera_feature_kd_weight) and not cfg.feature_kd_teacher:
         raise ValueError("feature_kd_teacher must explicitly identify the original teacher")
+    if cfg.loss.camera_pose_loss not in {"native", "dual_teacher"}:
+        raise ValueError("loss.camera_pose_loss must be native or dual_teacher")
+    if cfg.loss.camera_pose_loss == "dual_teacher" and not cfg.freeze_rotation_refiner:
+        raise ValueError("dual_teacher requires freeze_rotation_refiner=true")
+    for name in ("camera_raw_pose_weight", "camera_refined_pose_weight"):
+        if not math.isfinite(getattr(cfg.loss, name)) or getattr(cfg.loss, name) < 0:
+            raise ValueError(f"loss.{name} must be finite and nonnegative")
+    if cfg.freeze_rotation_refiner and cfg.trainable_scope == "rot_correction_only":
+        raise ValueError("freeze_rotation_refiner conflicts with rot_correction_only")
     if cfg.resume_schedule not in {"strict", "restart"}:
         raise ValueError("resume_schedule must be strict or restart")
     for name in ("epochs", "steps_per_epoch", "gradient_accumulation_steps",

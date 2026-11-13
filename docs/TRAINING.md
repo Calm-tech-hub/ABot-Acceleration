@@ -28,6 +28,11 @@ third_party/abot/abot_recon/training/
 
 ## 训练行为
 
+本分支新增双路教师特征、refiner 前相邻 GT 和 refiner 后 11 帧帧对 GT 训练：
+使用 `configs/train/finetune_16_mix11_teacher.yaml`，并保持 `freeze_rotation_refiner: true`。
+完整损失、权重、冻结及提交说明见 [双路教师训练](TEACHER_SUPERVISION_TRAINING.md)。
+下面的原生 GT-only 行为仍适用于旧模板；新训练不会由旧 YAML 自动启用。
+
 - 分布式启动已恢复 main 的 c10d 和原生 Accelerate 初始化顺序；取消额外的 CUDA 绑定、
   xformers 禁用和 NCCL 默认强制策略。纯数据预检仍不要求 GPU，详见 [分布式审计](MAIN_DISTRIBUTED_AUDIT.md)。
 - 先严格加载完整 ABot 权重，再载入对应预算的补偿矩阵，最后释放删除层参数。原层编号保留，因此 RoPE 和历史 KV 层号不发生错位。

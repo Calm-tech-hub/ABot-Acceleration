@@ -230,6 +230,13 @@ class PointLoss(nn.Module):
         prediction["local_points"] = predicted
         prediction["camera_poses"] = prediction["camera_poses"].clone()
         prediction["camera_poses"][..., :3, 3] /= norm[:, None, None]
+        # Raw and refined pose branches must share the same differentiable scale.
+        for key in ("camera_state", "camera_state_metrics"):
+            state = prediction.get(key)
+            if isinstance(state, dict) and "raw_adjacent_rel_poses" in state:
+                raw = state["raw_adjacent_rel_poses"].clone()
+                raw[..., :3, 3] /= norm[:, None, None]
+                prediction[key] = dict(state, raw_adjacent_rel_poses=raw)
 
         depth_weight = target[..., 2].clamp_min(1e-6)
         mean_depth = (depth_weight * mask).sum((-2, -1), keepdim=True) / mask.sum(
@@ -312,6 +319,9 @@ class PointLoss(nn.Module):
 
 @dataclass
 class CameraLossConfig:
+    pose_loss: str = "native"
+    raw_pose_weight: float = 1.0
+    refined_pose_weight: float = 0.25
     alpha_translation: float = 100.0
     alpha_rotation: float = 1.0
     max_pair_distance: int = 11
@@ -392,7 +402,68 @@ class CameraLoss(nn.Module):
             details.update(rot_corr_bias_deg_mean=degrees.mean(), rot_corr_bias_deg_p90=torch.quantile(degrees, 0.9), rot_corr_bias_deg_max=degrees.max())
         return loss, details
 
+    def _teacher_pose_error(self, predicted, target, gaps):
+        """Old tmp base-pose KD error, now against GT, entirely in FP32."""
+        rotation = (predicted[..., :3, :3] - target[..., :3, :3]).square().mean((-2, -1))
+        length = target[..., :3, 3].norm(dim=-1).median().clamp_min(0.01)
+        translation = F.smooth_l1_loss(
+            predicted[..., :3, 3] / length, target[..., :3, 3] / length,
+            reduction="none", beta=1.0,
+        ).mean(-1)
+        rotation = (rotation * self._weight(gaps, self.config.rotation_gap_weight)).mean()
+        translation = (translation * self._weight(gaps, self.config.translation_gap_weight)).mean()
+        total = self.config.alpha_rotation * rotation + self.config.alpha_translation * translation
+        return total, rotation, translation
+
+    def _dual_teacher(self, prediction, ground_truth, scale):
+        predicted = prediction["camera_poses"].float().clone()
+        target = ground_truth["camera_poses"].float()
+        frames = predicted.shape[1]
+        raw = None
+        for key in ("camera_state_metrics", "camera_state"):
+            state = prediction.get(key)
+            if isinstance(state, dict) and "raw_adjacent_rel_poses" in state:
+                raw = state["raw_adjacent_rel_poses"]
+                break
+        if raw is None or raw.shape != predicted.shape:
+            raise ValueError("dual_teacher pose loss requires raw_adjacent_rel_poses [B,N,4,4]")
+        with torch.autocast(device_type=predicted.device.type, enabled=False):
+            predicted[..., :3, 3] *= scale.float()[:, None, None]
+            raw = raw.float().clone()
+            raw[..., :3, 3] *= scale.float()[:, None, None]
+            pred_pairs, i, j = self._pairs(predicted)
+            gt_pairs, _, _ = self._pairs(target)
+            gaps = (j - i).abs()
+            zero = predicted.reshape(-1)[:0].sum() + raw.reshape(-1)[:0].sum()
+            if gaps.numel():
+                refined, refined_r, refined_t = self._teacher_pose_error(pred_pairs, gt_pairs, gaps)
+            else:
+                refined = refined_r = refined_t = zero
+            if frames > 1:
+                gt_raw = se3_inverse(target[:, :-1]) @ target[:, 1:]
+                raw_loss, raw_r, raw_t = self._teacher_pose_error(
+                    raw[:, 1:], gt_raw, torch.ones(frames - 1, device=target.device),
+                )
+            else:
+                raw_loss = raw_r = raw_t = zero
+            auxiliary, details = self._corr_auxiliary(prediction)
+            total = (self.config.raw_pose_weight * raw_loss
+                     + self.config.refined_pose_weight * refined + auxiliary)
+        details.update(
+            raw_pose_loss=raw_loss, raw_rot_loss=raw_r, raw_trans_loss=raw_t,
+            refined_pose_loss=refined, refined_rot_loss=refined_r, refined_trans_loss=refined_t,
+            raw_pose_pairs=torch.as_tensor(max(frames - 1, 0), device=target.device),
+            camera_pairs=torch.as_tensor(gaps.numel(), device=target.device),
+            rot_loss=raw_r + self.config.refined_pose_weight * refined_r,
+            trans_loss=raw_t + self.config.refined_pose_weight * refined_t,
+        )
+        return total, details
+
     def forward(self, prediction: dict, ground_truth: dict, scale: torch.Tensor):
+        if self.config.pose_loss == "dual_teacher":
+            return self._dual_teacher(prediction, ground_truth, scale)
+        if self.config.pose_loss != "native":
+            raise ValueError(f"Unknown pose loss: {self.config.pose_loss}")
         predicted = prediction["camera_poses"].clone()
         predicted[..., :3, 3] *= scale[:, None, None]
         target = ground_truth["camera_poses"]
