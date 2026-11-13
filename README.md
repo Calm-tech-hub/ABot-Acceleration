@@ -101,7 +101,10 @@ bash /root/autodl-tmp/ABot-Acceleration/scripts/run.sh \
 
 `abot_custom_eval.py` 从实际 RGB、TIFF 深度和 COLMAP 二进制模型生成帧对应清单，
 再加载微调 checkpoint，逐视频执行流式推理，计算 ATE、两项 RPE 和五项点云指标。
-数据预检、依赖及完整运行命令见 [自建数据评测说明](docs/HUAWEI_DATA_EVAL.md)。
+在 `configs/eval/huawei.yaml` 填写路径和资源后，运行
+`bash cluster/submit_huawei_eval.sh --config-file configs/eval/huawei.yaml` 提交单 GPU 作业；
+加 `--local` 可在当前显卡直接运行。数据预检、依赖及完整运行命令见
+[自建数据评测说明](docs/HUAWEI_DATA_EVAL.md)。
 
 ## 删 18 层权重下载
 

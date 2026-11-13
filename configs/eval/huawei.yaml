@@ -1,0 +1,19 @@
+# Edit these absolute paths. Remaining paths can use OmegaConf interpolation.
+root: "/path/to/custom_scene"
+rgb: "${root}/export/images"
+depth: "${root}/export/depth"
+colmap: "${root}/export/sparse/0" # Or the matching results/colmap/0 directory.
+manifest: "/path/to/eval/huawei_reference.json"
+checkpoint: "/path/to/checkpoint-XXXX/abot_recon_ema.safetensors"
+output: "/path/to/eval/huawei_model_A"
+backend: "flashinfer" # flashinfer or sdpa; both use CUDA.
+depth_kind: "z" # z or range
+depth_factor: 1.0 # Initially treat reference depth as metres.
+local_gpu: null # --local only: e.g. "0"; null preserves CUDA_VISIBLE_DEVICES.
+cluster:
+  account: null
+  partition: null
+  exclude: null
+  cpus_per_task: 8
+  time_limit: "24:00:00"
+  python: null # Active Python; set an absolute shared environment path if needed.
