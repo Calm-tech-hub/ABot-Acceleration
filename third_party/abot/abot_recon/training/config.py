@@ -211,6 +211,9 @@ class LossConfig:
 
 @dataclass
 class TrainConfig:
+    camera_feature_kd_weight: float = 0.0
+    base_rotation_weight: float = 0.0
+    freeze_rotation_refiner: bool = False
     local_feature_kd_weight: float = 0.0
     feature_kd_weight: float = 0.0
     feature_kd_teacher: str | None = None
@@ -266,7 +269,10 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("feature_kd_weight must be finite and nonnegative")
     if not math.isfinite(cfg.local_feature_kd_weight) or cfg.local_feature_kd_weight < 0:
         raise ValueError("local_feature_kd_weight must be finite and nonnegative")
-    if (cfg.feature_kd_weight or cfg.local_feature_kd_weight) and not cfg.feature_kd_teacher:
+    for name in ("camera_feature_kd_weight", "base_rotation_weight"):
+        if not math.isfinite(getattr(cfg, name)) or getattr(cfg, name) < 0:
+            raise ValueError(f"{name} must be finite and nonnegative")
+    if (cfg.feature_kd_weight or cfg.local_feature_kd_weight or cfg.camera_feature_kd_weight) and not cfg.feature_kd_teacher:
         raise ValueError("feature_kd_teacher must explicitly identify the original teacher")
     if cfg.resume_schedule not in {"strict", "restart"}:
         raise ValueError("resume_schedule must be strict or restart")

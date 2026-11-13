@@ -18,6 +18,12 @@ def feature_loss(student, teacher, patch_start, eps=1e-6):
 
 
 class BoundaryTeacher(ABotReconNetwork):
+    def decode(self, *args, **kwargs):
+        hidden, pos, cache = super().decode(*args, **kwargs)
+        if getattr(self, "camera_kd_enabled", False):
+            self.camera_target = self.camera_decoder(hidden, xpos=pos).detach()
+        return hidden, pos, cache
+
     def _decoder_override(self, index, hidden, batch_frames, tokens_per_frame):
         # Entering layer b+1 exposes the actual output of teacher layer b,
         # including global layers that bypass the block's ordinary forward.
@@ -71,8 +77,49 @@ def build_teacher(cfg, device):
         use_chunk_flex_attention=True, use_chunk_flex_compile=True,
     )
     load_model_checkpoint(model, cfg.feature_kd_teacher)
+    model.camera_kd_enabled = bool(cfg.camera_feature_kd_weight)
     # These modules are never called by features_only; no need to keep them on GPU.
     for name in ("camera_decoder", "camera_head", "point_decoder", "point_head", "conf_decoder", "conf_head"):
+        if name == "camera_decoder" and model.camera_kd_enabled:
+            continue
         if hasattr(model, name):
             delattr(model, name)
     return model.requires_grad_(False).eval().to(device)
+
+
+def forward_with_camera_kd(teacher, model, student, images, accelerator, *, local=False):
+    """Match the full camera-decoder token output; never run teacher pose/point heads."""
+    captured = []
+    handle = student.camera_decoder.register_forward_hook(
+        lambda module, inputs, output: captured.append(output))
+    try:
+        if local:
+            prediction, target, local_loss = forward_with_local_kd(
+                teacher, model, student, images, accelerator)
+        else:
+            with torch.no_grad(), accelerator.autocast():
+                target = teacher(images, causal_global_attn=True, long_sequence_parallel=True,
+                                 streaming_inference=False, features_only=True)["backbone_features"]
+            prediction = model(images, causal_global_attn=True, long_sequence_parallel=True,
+                               streaming_inference=False, return_features=True)
+            local_loss = None
+        if len(captured) != 1:
+            raise RuntimeError("Expected one full-sequence camera decoder forward")
+        camera_loss = feature_loss(captured[0], teacher.camera_target, teacher.patch_start_idx)
+        return prediction, target, local_loss, camera_loss
+    finally:
+        handle.remove()
+        captured.clear()
+        teacher.camera_target = None
+
+
+def base_rotation_loss(prediction, views):
+    """GT geodesic loss for raw adjacent rotations; exclude the identity first frame."""
+    from abot_recon.training.loss import rotation_angle
+    state = prediction["camera_state"]
+    raw = state["raw_adjacent_rel_poses"]
+    gt = torch.stack([view["camera_pose"] for view in views], dim=1).float()
+    if raw.shape[:2] != gt.shape[:2] or gt.shape[1] < 2:
+        raise ValueError("Base rotation loss requires one raw pose per frame, including the initial identity")
+    gt_relative = gt[:, :-1, :3, :3].transpose(-1, -2) @ gt[:, 1:, :3, :3]
+    return rotation_angle(raw[:, 1:, :3, :3], gt_relative).mean()

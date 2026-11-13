@@ -385,6 +385,9 @@ def run_training(
         cfg.trainable_scope,
         train_confidence=cfg.enable_confidence,
     )
+    if cfg.freeze_rotation_refiner:
+        model.camera_head.rot_correction.requires_grad_(False)
+        accelerator.print("Rotation refiner frozen; input gradients remain enabled")
     criterion = criterion or build_criterion(cfg)
     optimizer = build_optimizer(model, cfg)
     accelerator.print(f"Trainable scope: {cfg.trainable_scope}; parameters: "
@@ -423,11 +426,13 @@ def run_training(
             accelerator.print("[EMA-RESUME] no EMA state; initialized from restored online weights")
 
     teacher = None
-    if cfg.feature_kd_weight or cfg.local_feature_kd_weight:
-        from abot_accel.training.distillation import build_teacher, feature_loss, forward_with_local_kd
+    if cfg.feature_kd_weight or cfg.local_feature_kd_weight or cfg.camera_feature_kd_weight:
+        from abot_accel.training.distillation import build_teacher, feature_loss, forward_with_local_kd, forward_with_camera_kd
         accelerator.print("Loading frozen feature teacher")
         teacher = build_teacher(cfg, accelerator.device)
 
+    if cfg.base_rotation_weight:
+        from abot_accel.training.distillation import base_rotation_loss
     history = []
     output = Path(cfg.output_dir)
     _publish_metrics(accelerator, output, {
@@ -436,6 +441,8 @@ def run_training(
     }, console=False)
     for epoch in range(start_epoch, cfg.epochs):
         model.train()
+        if cfg.freeze_rotation_refiner:
+            raw_model.camera_head.rot_correction.eval()
         mixed_loader.set_epoch(epoch)
         _force_zero_grad(optimizer)
         window_reason, window_overflow, window_had_backward = None, False, False
@@ -450,8 +457,12 @@ def run_training(
                 used_lrs = {f"train/lr/{group['group_name']}": group["lr"]
                             for group in optimizer.param_groups}
                 images = torch.stack([view["img"] for view in batch], dim=1)
-                target = local_kd = None
-                if cfg.local_feature_kd_weight:
+                target = local_kd = camera_kd = None
+                if cfg.camera_feature_kd_weight:
+                    prediction, target, local_kd, camera_kd = forward_with_camera_kd(
+                        teacher, model, raw_model, images, accelerator,
+                        local=bool(cfg.local_feature_kd_weight))
+                elif cfg.local_feature_kd_weight:
                     prediction, target, local_kd = forward_with_local_kd(
                         teacher, model, raw_model, images, accelerator)
                 else:
@@ -471,8 +482,17 @@ def run_training(
                     if local_kd is not None:
                         metrics["kd_local"] = local_kd.detach()
                         loss = loss + cfg.local_feature_kd_weight * local_kd
+                    if camera_kd is not None:
+                        metrics["kd_camera"] = camera_kd.detach()
+                        loss = loss + cfg.camera_feature_kd_weight * camera_kd
                     metrics["loss"] = loss.detach()
-                    del target, features, kd, local_kd
+                    del target, features, kd, local_kd, camera_kd
+                if cfg.base_rotation_weight:
+                    base_rotation = base_rotation_loss(prediction, batch)
+                    metrics["base_rot_loss"] = base_rotation.detach()
+                    loss = loss + cfg.base_rotation_weight * base_rotation
+                    metrics["loss"] = loss.detach()
+                    del base_rotation
                 detached_loss = loss.detach()
                 local_nonfinite_loss = not bool(
                     torch.isfinite(detached_loss).all().item()
@@ -574,7 +594,7 @@ def run_training(
                     f"[TRAIN-SKIP] epoch={epoch + 1} step={step_in_epoch + 1} "
                     f"reason={skip_reason}{detail}"
                 )
-            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd", "kd_local") if key in record})
+            progress.set_postfix({key: f"{record[key]:.4f}" for key in ("loss", "gt", "kd", "kd_local", "kd_camera", "base_rot_loss") if key in record})
             if accelerator.sync_gradients:
                 summary = {f"train/{key}": value
                            for key, value in _mean_metrics(accelerator, window_records).items()}
