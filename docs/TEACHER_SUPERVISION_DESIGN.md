@@ -1,6 +1,6 @@
 # 双路教师特征监督与 refiner 前后 GT 监督：需求对齐
 
-状态：需求分析，尚未修改训练、模型和损失实现。
+状态：需求分析；初始化、保留原监督及特征损失形式已确认，尚未修改训练、模型和损失实现。
 工作分支：`feat/teacher-dual-feature-pose`。
 基于 `feat/eleven-dataset-yaml` 的 `2aefde8b553491ad77e9ce31f1995875de1c2234`；
 保留已有 11 数据集、YAML 提交入口及当前分布式启动行为。
@@ -22,9 +22,11 @@
    `camera_poses`。refiner 只修正相邻旋转，平移仍来自基础相对位姿预测；累计旋转和平移
    都会受到整个链的影响。具体 GT 帧对范围待确认。
 
+用户已确认：教师为未删层原版 ABot，学生从原版权重和线性补偿初始化，
+不从已有微调 checkpoint 开始；保留原有监督；沿用当前特征归一化 MSE 形式。
 同一 RGB 输入和增强结果提供给学生与教师；教师冻结、eval、无梯度。
 默认继承现有学生 encoder 冻结方式；其余模块的训练范围若需改变，应显式配置。
-这些是拟采用的执行语义，教师身份和初始化权重仍需确认。
+refiner 冻结原版初始化的权重。教师路径通过配置指定或复用原版 pretrained 路径。
 
 ## 当前实现的缺口
 
@@ -48,21 +50,18 @@ L = λ_backbone * KD(cat(h34_s, h35_s), cat(h34_t, h35_t))
   + λ_camera_feature * KD(camera_hidden_s, camera_hidden_t)
   + λ_raw_pose * GT(raw_adjacent_s, GT_adjacent)
   + λ_accumulated_pose * GT(accumulated_s, GT_accumulated)
-  + 原有其他监督项（保留范围待确认）
+  + 原有其他监督项（保留）
 ```
 
 ## 实现前需要确认
 
-1. **权重来源：** 教师是否为未删层的原版 ABot-Recon，以及教师 checkpoint 路径？
-   学生从原版权重加线性补偿开始，还是从已有微调 checkpoint 开始？
-   refiner 默认冻结学生初始化后已经加载的权重，不自动替换成另一套教师 refiner 权重。
-2. **累计 GT 范围：** 对 32 帧片段内首帧到所有后续帧监督，还是沿用现有任意帧对
+1. **累计 GT 范围：** 对 32 帧片段内首帧到所有后续帧监督，还是沿用现有任意帧对
    距离不超过 11 的监督，或者指定其他累计跨度？这几种不是同一个目标。
-3. **旧监督的保留范围：** 原有点云/深度、法线 GT，以及 refiner 残差幅度/平滑正则是否保留？
-   confidence 当前关闭，默认继续关闭。
-4. **特征损失和权重：** 是否沿用当前教师能量归一化 MSE，并对前 5 个特殊 token 与图像
-   patch token 两组等权？两路 KD、raw pose 与 accumulated pose 的权重分别如何设置？
-   位姿项是否继续沿用现有平移/旋转损失形式与相对权重？所有系数将放入 YAML。
+2. **各项权重：** 特征损失已确认沿用当前教师能量归一化 MSE，特殊 token/patch token 两组等权。
+   两路 KD、raw pose 与 accumulated pose 的外部系数仍未指定。
+   原有位姿损失形式与平移/旋转相对系数先按保留原监督理解；所有新系数写入 YAML。
+
+教师旧蒸馏损失及 refiner 后 GT 帧对范围的公式核对见 [损失审计](TEACHER_LOSS_AUDIT.md)。
 
 ## 对齐后的实施与验证范围
 
