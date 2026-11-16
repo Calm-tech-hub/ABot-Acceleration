@@ -428,6 +428,8 @@ def run_training(
         accelerator.print("Loading frozen feature teacher")
         teacher = build_teacher(cfg, accelerator.device)
 
+    if cfg.base_rotation_weight:
+        from abot_accel.training.distillation import base_rotation_loss
     history = []
     output = Path(cfg.output_dir)
     _publish_metrics(accelerator, output, {
@@ -480,6 +482,12 @@ def run_training(
                         loss = loss + cfg.camera_feature_kd_weight * camera_kd
                     metrics["loss"] = loss.detach()
                     del target, features, kd, local_kd, camera_kd
+                if cfg.base_rotation_weight:
+                    base_rotation = base_rotation_loss(prediction, batch)
+                    loss = loss + cfg.base_rotation_weight * base_rotation
+                    metrics["base_rot_loss"] = base_rotation.detach()
+                    metrics["loss"] = loss.detach()
+                    del base_rotation
                 detached_loss = loss.detach()
                 local_nonfinite_loss = not bool(
                     torch.isfinite(detached_loss).all().item()

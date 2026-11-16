@@ -29,6 +29,8 @@ def training_plan(cfg) -> dict:
                     feature_kd_teacher=cfg.feature_kd_teacher)
     if cfg.camera_feature_kd_weight:
         plan["camera_feature_kd_weight"] = cfg.camera_feature_kd_weight
+    if cfg.base_rotation_weight:
+        plan["base_rotation_weight"] = cfg.base_rotation_weight
     return plan
 
 

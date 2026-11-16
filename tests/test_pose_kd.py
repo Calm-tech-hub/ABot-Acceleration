@@ -78,6 +78,49 @@ def test_config_and_checkpoint_plan():
         assert cfg.trainable_scope == 'all'
         assert cfg.data == reference.data
         assert not hasattr(cfg, 'freeze_rotation_refiner')
-        assert not hasattr(cfg, 'base_rotation_weight')
+        assert cfg.base_rotation_weight == 0
         assert training_plan(cfg)['camera_feature_kd_weight'] == .05
         assert cfg.resume is None and not cfg.auto_resume
+
+
+def test_base_rotation_trial_and_gradients():
+    from dataclasses import asdict
+    from abot_accel.training.distillation import base_rotation_loss
+    from abot_recon.modeling.pi3.models.layers.adjacent_pose_head import AdjacentPoseHead
+    root = Path(__file__).resolve().parents[1]
+    a = load_config(root/'configs/train/finetune_18_pose_kd_ddp.yaml')
+    b = load_config(root/'configs/train/finetune_18_base_rotation_kd_ddp.yaml')
+    differences = {k for k, v in asdict(a).items() if v != asdict(b)[k]}
+    assert differences == {'base_rotation_weight', 'camera_feature_kd_weight', 'output_dir'}
+    assert b.base_rotation_weight == .05 and b.camera_feature_kd_weight == 0
+    assert training_plan(b)['base_rotation_weight'] == .05
+    assert 'base_rotation_weight' not in training_plan(a)
+
+    torch.manual_seed(8)
+    head = AdjacentPoseHead(dim=16, hidden_dim=16, rot_correction_hidden_dim=16,
+                            num_pose_tokens=2, rot_correction_kernel=3)
+    x = torch.randn(1, 4, 5, 16, requires_grad=True)
+    poses, state = head(x, return_state=True)
+    gt = torch.eye(4).repeat(1, 4, 1, 1)
+    angles = torch.tensor([0., .1, .2, .3])
+    gt[0, :, :3, :3] = head._rotvec_to_mat(torch.stack([angles*0, angles*0, angles], -1))
+    views = [{'camera_pose': gt[:, i]} for i in range(4)]
+    prediction = {'camera_state': state}
+    loss = base_rotation_loss(prediction, views)
+    assert .09 < loss.item() < .11
+    # The first identity and all translations are outside this supervision.
+    changed = state['raw_adjacent_rel_poses'].clone()
+    changed[:, 0, :3, :3] = 0
+    changed[..., :3, 3] = 100
+    torch.testing.assert_close(loss, base_rotation_loss(
+        {'camera_state': {'raw_adjacent_rel_poses': changed}}, views))
+    loss.backward(retain_graph=True)
+    assert torch.isfinite(x.grad).all() and x.grad.abs().sum() > 0
+    assert head.delta_q_head.weight.grad.abs().sum() > 0
+    assert all(p.requires_grad and p.grad is None for p in head.rot_correction.parameters())
+    head.zero_grad()
+    # Final-pose supervision still trains the refiner.
+    poses[:, 1:, :3, :3].sum().backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in head.rot_correction.parameters())
+    with pytest.raises(ValueError, match='at least two frames'):
+        base_rotation_loss({'camera_state': {'raw_adjacent_rel_poses': changed[:, :1]}}, views[:1])

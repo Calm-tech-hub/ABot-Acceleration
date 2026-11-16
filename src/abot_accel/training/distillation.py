@@ -111,3 +111,17 @@ def forward_with_camera_kd(teacher, model, student, images, accelerator, *, loca
         handle.remove()
         captured.clear()
         teacher.camera_target = None
+
+
+def base_rotation_loss(prediction, views):
+    """GT angle in radians for pre-refiner adjacent rotations; skip frame-zero identity."""
+    from abot_recon.training.loss import rotation_angle
+    raw = prediction["camera_state"]["raw_adjacent_rel_poses"]
+    gt = torch.stack([view["camera_pose"] for view in views], dim=1).detach().float()
+    if raw.shape != gt.shape or gt.shape[1] < 2:
+        raise ValueError("Base rotation loss requires matching B,T,4,4 poses and at least two frames")
+    # Match CameraLoss convention: inv(T_world_from_i) @ T_world_from_j.
+    # Explicit FP32 avoids autocast rounding in this angular loss.
+    with torch.autocast(device_type=raw.device.type, enabled=False):
+        gt_relative = gt[:, :-1, :3, :3].transpose(-1, -2) @ gt[:, 1:, :3, :3]
+        return rotation_angle(raw[:, 1:, :3, :3].float(), gt_relative).mean()

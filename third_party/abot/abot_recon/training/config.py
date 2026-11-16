@@ -211,6 +211,7 @@ class LossConfig:
 
 @dataclass
 class TrainConfig:
+    base_rotation_weight: float = 0.0
     camera_feature_kd_weight: float = 0.0
     local_feature_kd_weight: float = 0.0
     feature_kd_weight: float = 0.0
@@ -267,6 +268,8 @@ def load_config(path: str | Path) -> TrainConfig:
         raise ValueError("feature_kd_weight must be finite and nonnegative")
     if not math.isfinite(cfg.local_feature_kd_weight) or cfg.local_feature_kd_weight < 0:
         raise ValueError("local_feature_kd_weight must be finite and nonnegative")
+    if not math.isfinite(cfg.base_rotation_weight) or cfg.base_rotation_weight < 0:
+        raise ValueError("base_rotation_weight must be finite and nonnegative")
     if not math.isfinite(cfg.camera_feature_kd_weight) or cfg.camera_feature_kd_weight < 0:
         raise ValueError("camera_feature_kd_weight must be finite and nonnegative")
     if (cfg.feature_kd_weight or cfg.local_feature_kd_weight or cfg.camera_feature_kd_weight) and not cfg.feature_kd_teacher:
