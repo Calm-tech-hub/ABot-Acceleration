@@ -27,9 +27,8 @@ def training_plan(cfg) -> dict:
     if cfg.feature_kd_weight or cfg.local_feature_kd_weight or cfg.camera_feature_kd_weight:
         plan.update(feature_kd_weight=cfg.feature_kd_weight,
                     feature_kd_teacher=cfg.feature_kd_teacher)
-    for key in ("camera_feature_kd_weight", "base_rotation_weight", "freeze_rotation_refiner"):
-        if getattr(cfg, key):
-            plan[key] = getattr(cfg, key)
+    if cfg.camera_feature_kd_weight:
+        plan["camera_feature_kd_weight"] = cfg.camera_feature_kd_weight
     return plan
 
 

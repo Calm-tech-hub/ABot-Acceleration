@@ -1,18 +1,14 @@
-# Original teacher; native GT + terminal feature matching. Independent output directory.
-# Set student_init to an exported compressed checkpoint to start from a fine-tuned student.
-# null starts from base weights + remove16 linear compensation (NOT a prior fine-tune).
-# New trial: keep existing data/32 frames; these two weights are initial values, not tuned optima.
-# To warm-start from a prior student, set student_init to its safetensors file.
-# Do NOT resume an old unfrozen-refiner optimizer: use a new output directory.
-camera_feature_kd_weight: 0.05
-base_rotation_weight: 0.1  # Direct multiplier of the raw rotation loss in radians.
-freeze_rotation_refiner: true
+# Native GT + terminal KD + camera-decoder KD only.
+# Refiner remains trainable; no additional base-rotation loss.
+# Set student_init to your existing student safetensors to warm-start.
+# Use a fresh output directory rather than resuming a different loss configuration.
+camera_feature_kd_weight: 0.05  # Initial trial weight.
 activation_checkpointing: true
 feature_kd_teacher: weights/base/abot_recon.safetensors
 feature_kd_weight: 0.1  # Initial trial value, not an experimentally tuned optimum.
 student_init: null
 pretrained: weights/base/abot_recon.safetensors
-output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix7_pose_kd_ddp
+output_dir: /starmap/nas182/user/xwx1555005/abot_accel_finetune/remove16_mix4_camera_kd_ddp
 trainable_scope: all
 # Encoder frozen; confidence heads frozen by native default.
 enable_confidence: false
@@ -32,32 +28,36 @@ auto_resume: false
 ema_enabled: true
 # Native online validation requires a prepared TartanGround held-out split; not available here.
 validation_enabled: false
-# Seven-dataset mix: real/synthetic, indoor/outdoor. Relative sampling weights.
+# Four-dataset mix; same weights as finetune_16_mix4.yaml.
 data:
   num_frames: 32
   height: 280
   width: 504
-  # This native source defaults to weight=1; keep it explicitly disabled.
+  # Disable the unused native source that defaults to weight=1.
   tartanground:
     weight: 0
+  # Real outdoor backbone (620k sliding starts, sparse LiDAR GT).
   waymo:
     root: /starmap/nas182/user/xwx1555005/processed_waymo
     split: null
     weight: 1.0
     batch_size: 1
     num_workers: 4
+  # Real indoor backbone (469k samples, dense GT, valid ~89%).
   scannet:
     root: /starmap/nas184/process_data/processed_scannet
     split: train
-    weight: 0.8
+    weight: 1.0
     batch_size: 1
     num_workers: 4
+  # Synthetic indoor/outdoor diversity (29.2k expanded sequences).
   tartanair:
     root: /starmap/nas/dataset/working/processed_tartanair_1in
     split: null
-    weight: 0.7
+    weight: 0.5
     batch_size: 1
     num_workers: 4
+  # Driving-domain dense synthetic GT (sparse ~51% valid; only ~5 scenes, keep weight low).
   vkitti2:
     root: /starmap/nas/dataset/open_source/vkitti/vkitti2/processed_vkitti
     split: null
@@ -65,19 +65,9 @@ data:
     batch_size: 1
     num_workers: 4
   scannetpp_seq:
-    root: /starmap/nas184/process_data/processed_scannetpp_v2
-    weight: 0.5
-    batch_size: 1
-    num_workers: 4
+    weight: 0
   dl3dv:
-    root: /starmap/nas182/user/xwx1555005/processed_dl3dv_merged/processed_dl3dv_ours
-    weight: 0.7
-    batch_size: 1
-    num_workers: 4
+    weight: 0
   arkit:
-    root: /starmap/nas184/process_data/processed_arkitscenes
-    camera_only: true
-    weight: 0.5
-    batch_size: 1
-    num_workers: 4
-# Other sampling, supervision and augmentation options use native defaults.
+    weight: 0
+# Unspecified augmentation/loss/optimizer fields use native ABot defaults.

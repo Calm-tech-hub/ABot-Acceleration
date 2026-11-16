@@ -1,4 +1,4 @@
-"""CPU regression checks for camera KD, raw rotations and frozen-refiner gradients."""
+"""CPU regression checks for camera KD and the four-dataset training recipe."""
 import sys
 from pathlib import Path
 from contextlib import nullcontext
@@ -7,9 +7,8 @@ import pytest
 import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from abot_accel.training.distillation import (BoundaryTeacher, forward_with_camera_kd,
-                                             base_rotation_loss, feature_loss)
+                                             feature_loss)
 from abot_recon.modeling.streaming.network import ABotReconNetwork
-from abot_recon.modeling.pi3.models.layers.adjacent_pose_head import AdjacentPoseHead
 from abot_recon.training.config import load_config
 from abot_recon.training.checkpoint import training_plan
 
@@ -68,42 +67,17 @@ def test_teacher_decode_retains_only_camera_features():
     assert result[0] is hidden
 
 
-def test_raw_rotation_alignment_and_frozen_actual_refiner():
-    torch.manual_seed(4)
-    head = AdjacentPoseHead(dim=16, hidden_dim=16, rot_correction_hidden_dim=16,
-                            num_pose_tokens=2, rot_correction_kernel=3)
-    head.rot_correction.requires_grad_(False)
-    head.rot_correction.eval()
-    x = torch.randn(1, 4, 5, 16, requires_grad=True)
-    pose, state = head(x, return_state=True)
-    gt = torch.eye(4).repeat(1, 4, 1, 1)
-    angles = torch.tensor([0., .1, .2, .3])
-    rv = torch.stack([angles*0, angles*0, angles], dim=-1)
-    gt[0, :, :3, :3] = head._rotvec_to_mat(rv)
-    views = [{'camera_pose': gt[:, i]} for i in range(4)]
-    loss = base_rotation_loss({'camera_state': state}, views)
-    assert .09 < loss.item() < .11
-    # Force nonzero refiner sensitivity, as initial last-layer weights are zero.
-    with torch.no_grad():
-        for p in head.rot_correction.parameters():
-            p.add_(torch.randn_like(p)*.01)
-    pose, state = head(x, return_state=True)
-    state['rotation_residual'].square().sum().backward()
-    assert torch.isfinite(x.grad).all() and x.grad.abs().sum() > 0
-    assert all(p.grad is None for p in head.rot_correction.parameters())
-    head.zero_grad(); x.grad = None
-    pose, state = head(x, return_state=True)
-    base_rotation_loss({'camera_state': state}, views).backward()
-    assert head.delta_q_head.weight.grad.abs().sum() > 0
-    assert all(p.grad is None for p in head.rot_correction.parameters())
-
 
 def test_config_and_checkpoint_plan():
     root = Path(__file__).resolve().parents[1]
-    old = load_config(root/'configs/train/finetune_18_feature_kd_ddp.yaml')
-    new = load_config(root/'configs/train/finetune_18_pose_kd_ddp.yaml')
-    assert not old.freeze_rotation_refiner and old.camera_feature_kd_weight == old.base_rotation_weight == 0
-    assert new.freeze_rotation_refiner and new.camera_feature_kd_weight == .05 and new.base_rotation_weight == .1
-    assert old.data == new.data
-    assert 'freeze_rotation_refiner' not in training_plan(old)
-    assert training_plan(new)['freeze_rotation_refiner']
+    reference = load_config(root/'configs/train/finetune_16_mix4.yaml')
+    for removed in (16, 18):
+        cfg = load_config(root/f'configs/train/finetune_{removed}_pose_kd_ddp.yaml')
+        assert cfg.camera_feature_kd_weight == .05
+        assert cfg.feature_kd_weight == .1 and cfg.local_feature_kd_weight == 0
+        assert cfg.trainable_scope == 'all'
+        assert cfg.data == reference.data
+        assert not hasattr(cfg, 'freeze_rotation_refiner')
+        assert not hasattr(cfg, 'base_rotation_weight')
+        assert training_plan(cfg)['camera_feature_kd_weight'] == .05
+        assert cfg.resume is None and not cfg.auto_resume

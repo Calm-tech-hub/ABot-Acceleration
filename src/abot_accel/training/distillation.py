@@ -111,15 +111,3 @@ def forward_with_camera_kd(teacher, model, student, images, accelerator, *, loca
         handle.remove()
         captured.clear()
         teacher.camera_target = None
-
-
-def base_rotation_loss(prediction, views):
-    """GT geodesic loss for raw adjacent rotations; exclude the identity first frame."""
-    from abot_recon.training.loss import rotation_angle
-    state = prediction["camera_state"]
-    raw = state["raw_adjacent_rel_poses"]
-    gt = torch.stack([view["camera_pose"] for view in views], dim=1).float()
-    if raw.shape[:2] != gt.shape[:2] or gt.shape[1] < 2:
-        raise ValueError("Base rotation loss requires one raw pose per frame, including the initial identity")
-    gt_relative = gt[:, :-1, :3, :3].transpose(-1, -2) @ gt[:, 1:, :3, :3]
-    return rotation_angle(raw[:, 1:, :3, :3], gt_relative).mean()

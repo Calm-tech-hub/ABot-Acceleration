@@ -385,9 +385,6 @@ def run_training(
         cfg.trainable_scope,
         train_confidence=cfg.enable_confidence,
     )
-    if cfg.freeze_rotation_refiner:
-        model.camera_head.rot_correction.requires_grad_(False)
-        accelerator.print("Rotation refiner frozen; input gradients remain enabled")
     criterion = criterion or build_criterion(cfg)
     optimizer = build_optimizer(model, cfg)
     accelerator.print(f"Trainable scope: {cfg.trainable_scope}; parameters: "
@@ -431,8 +428,6 @@ def run_training(
         accelerator.print("Loading frozen feature teacher")
         teacher = build_teacher(cfg, accelerator.device)
 
-    if cfg.base_rotation_weight:
-        from abot_accel.training.distillation import base_rotation_loss
     history = []
     output = Path(cfg.output_dir)
     _publish_metrics(accelerator, output, {
@@ -441,8 +436,6 @@ def run_training(
     }, console=False)
     for epoch in range(start_epoch, cfg.epochs):
         model.train()
-        if cfg.freeze_rotation_refiner:
-            raw_model.camera_head.rot_correction.eval()
         mixed_loader.set_epoch(epoch)
         _force_zero_grad(optimizer)
         window_reason, window_overflow, window_had_backward = None, False, False
@@ -487,12 +480,6 @@ def run_training(
                         loss = loss + cfg.camera_feature_kd_weight * camera_kd
                     metrics["loss"] = loss.detach()
                     del target, features, kd, local_kd, camera_kd
-                if cfg.base_rotation_weight:
-                    base_rotation = base_rotation_loss(prediction, batch)
-                    metrics["base_rot_loss"] = base_rotation.detach()
-                    loss = loss + cfg.base_rotation_weight * base_rotation
-                    metrics["loss"] = loss.detach()
-                    del base_rotation
                 detached_loss = loss.detach()
                 local_nonfinite_loss = not bool(
                     torch.isfinite(detached_loss).all().item()
