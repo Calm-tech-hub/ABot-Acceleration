@@ -69,10 +69,13 @@ def worker(args, weights, meta, paths):
     from abot_recon.model import build_released_network
     from abot_recon.preprocessing import iter_preprocessed
     from abot_accel.compression.network import CompressedABot
-    from abot_accel.engineering.runtime import enable
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError('Run inside a GPU allocation with BF16 support')
+    try:
+        from abot_accel.engineering.runtime import enable
+    except ImportError as exc:
+        raise RuntimeError('Engineering requires compiled RoPE2D. In an allocated GPU job, run python setup.py build_ext --inplace inside third_party/abot/abot_recon/modeling/pi3/models/curope, then retry.') from exc
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
