@@ -1,0 +1,107 @@
+# Stage 1: Full-Data Multi-GPU Fine-Tuning of ultra_51blk_416M (Encoder Frozen)
+# Target hardware: 4 / 6 / 8 x RTX 3090 (24 GB) via launch_train_416m.sh
+# Effective batch size is automatically matched across any GPU count (--eff-bs 24 or 32).
+
+pretrained: weights/base/abot_recon.safetensors
+feature_kd_teacher: weights/base/abot_recon.safetensors
+output_dir: outputs/finetune_416m_stage1
+
+# Loss & Distillation weights
+feature_kd_weight: 0.15
+local_feature_kd_weight: 0.10
+camera_feature_kd_weight: 0.10
+base_rotation_weight: 0.05
+
+# Optimization (matched to native ABot Pi3Loss + CameraLoss gradient scale)
+trainable_scope: all
+enable_confidence: false          # Keeps 1L algebraically-folded conf_decoder frozen
+activation_checkpointing: true
+mixed_precision: bf16
+epochs: 20
+steps_per_epoch: 720              # Divisible by 1,2,3,4,6,8,9,10,12 -> clean for 4/6/8 GPUs!
+gradient_accumulation_steps: 6    # Auto-overridden by launch_train_416m.sh based on NGPUS & EFF_BS
+learning_rate: 3.0e-6
+gate_learning_rate: 3.0e-6
+corr_learning_rate: 3.0e-6
+confidence_learning_rate: 1.0e-6
+weight_decay: 0.01
+local_window_frames: 12
+max_frames: 22000
+checkpoint_every_epochs: 1
+auto_resume: true
+ema_enabled: true
+validation_enabled: false
+
+data:
+  num_frames: 32                  # Verified peak VRAM = 19.54 GiB (< 24GB 3090); override --num-frames 24 (~15.9 GiB) if needed
+  height: 280
+  width: 504
+  # Native default is weight=1; explicitly disable unused source!
+  tartanground:
+    weight: 0
+
+  # --- Outdoor / Synthetic / Large-Scale Multi-View Backbone ---
+  dl3dv:
+    root: /tmp_data/dataset/processed/processed_dl3dv_ours
+    weight: 1.5                   # ~10K scenes (primary real outdoor+indoor long-trajectory anchor)
+    batch_size: 1
+    num_workers: 4
+  tartanair:
+    root: /tmp_data/dataset/working/processed_tartanair_lin
+    split: null
+    weight: 1.0
+    batch_size: 1
+    num_workers: 4
+  blendedmvs_seq:
+    root: /tmp_data/dataset/processed/BlendMVS
+    weight: 0.7                   # Uses BlendMVS copy that includes new_overlap.h5
+    batch_size: 1
+    num_workers: 4
+  spring:
+    root: /data5/abot_processed/spring
+    split: null
+    weight: 0.4
+    batch_size: 1
+    num_workers: 4
+  unreal4k_seq:
+    root: /data5/abot_processed/unreal4k
+    weight: 0.1                   # Only 4/64 scenes -> keep weight low to avoid overfitting
+    batch_size: 1
+    num_workers: 2
+
+  # --- Indoor Real Dense RGB-D & Pose ---
+  scannet:
+    root: /mnt/nas184/process_data/processed_scannet
+    split: train
+    weight: 0.8
+    batch_size: 1
+    num_workers: 4
+  scannetpp_seq:
+    root: /mnt/nas184/process_data/processed_scannetpp
+    weight: 0.8
+    batch_size: 1
+    num_workers: 4
+  arkit:
+    root: /mnt/nas184/process_data/processed_arkitscenes
+    camera_only: true             # Pose-only supervision; never pollutes dense depth
+    weight: 0.6
+    batch_size: 1
+    num_workers: 4
+  wildrgbd:
+    root: /mnt/nas184/process_data/processed_wildrgbd
+    weight: 0.4
+    batch_size: 1
+    num_workers: 4
+
+  # --- Valid+Test only (no train split): disabled ---
+  dynamic_replica:
+    root: /data5/abot_processed/dynamic_replica
+    weight: 0
+
+  # --- Optional: If Waymo is accessible on NAS, uncomment to strongly boost outdoor driving (KITTI) ---
+  # waymo:
+  #   root: /starmap/nas182/user/xwx1555005/processed_waymo
+  #   split: null
+  #   weight: 0.9
+  #   batch_size: 1
+  #   num_workers: 4
