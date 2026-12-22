@@ -35,8 +35,8 @@ Per-sequence KITTI 00–10 warmup ATE (`vitb_37blk_278M`, 0 KITTI training):
 ```bash
 mkdir -p weights/schur_278m
 gh release download schur-vitb-278m-weights-v1 -R Calm-tech-hub/ABot-Acceleration -D weights/schur_278m
+cd weights/schur_278m && cat vitb_37blk_278m.pt.part* > vitb_37blk_278m.pt && sha256sum -c SHA256SUMS.txt && rm -f vitb_37blk_278m.pt.part*
 ```
-Or download `vitb_37blk_278m.pt` directly from the `schur-vitb-278m-weights-v1` release page into `weights/schur_278m/vitb_37blk_278m.pt`.
 
 ## Multi-GPU Fine-Tuning (4 / 6 / 8 × RTX 3090 24GB)
 
