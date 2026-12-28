@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on an allocated node. MIX11_YAML optionally supplies only the eleven data roots.
+# Run on an allocated node. DATA_YAML optionally supplies only the eleven data roots.
 set -euo pipefail
 base="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export STUDENT_VARIANT=329m

@@ -309,16 +309,16 @@ def main(*, variant: str = "278m") -> None:
 
     progress("Loading config")
     cfg = load_config(args.config)
-    if variant == "329m" and os.environ.get("MIX11_YAML"):
+    if variant == "329m" and os.environ.get("DATA_YAML"):
         from omegaconf import OmegaConf
         from abot_recon.training.config import DATASET_NAMES
-        source = OmegaConf.load(os.environ["MIX11_YAML"])
+        source = OmegaConf.load(os.environ["DATA_YAML"])
         for name in DATASET_NAMES:
             dataset = getattr(cfg.data, name)
             if dataset.weight > 0:
                 root = OmegaConf.select(source, f"data.{name}.root")
                 if not root:
-                    raise ValueError(f"MIX11_YAML is missing data.{name}.root")
+                    raise ValueError(f"DATA_YAML is missing data.{name}.root")
                 dataset.root = str(root)
     if args.output_dir:
         cfg.output_dir = args.output_dir

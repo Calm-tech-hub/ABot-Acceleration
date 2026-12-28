@@ -1,4 +1,4 @@
-# Sframe_rot80 原版 329M 与 mix11 训练
+# Sframe_rot80 原版 329M 与 11 数据集训练
 
 此分支提供原始 329M 初始化及两阶段训练入口。模型包含 328,812,698 个参数、39 个有效 Transformer 块。保留 12 层 ViT-B 编码器、20 个主干块，以及点云、相机和置信度分支中的 2、4、1 个块。编码器各层的 FFN 宽度见 [架构文件](../configs/schur_329m_arch.json)。初始化未包含后续的长跨度旋转补偿。
 
@@ -21,21 +21,23 @@ python tools/verify_329m.py --roundtrip
 
 ## 数据与启动
 
-使用 `feat/eleven-dataset-yaml` 的 `finetune_16_mix11.yaml` 数据块和采样比例。两阶段均为 11 个数据源，每个进程每步一段。路径可通过已有的 mix11 YAML 复用。`MIX11_YAML` 只读入 11 项 `data.<name>.root`，不会导入旧模型、训练参数、输出目录或调度配置。若没有该文件，请在两份阶段配置中填写实际根目录。默认相对路径从仓库根目录解析。
+阶段 1 和阶段 2 都启用以下 11 个来源，总采样权重为 7.6。沿用 278M 的数据配置，并启用 Waymo 和 VKITTI2。TartanGround 和 Dynamic Replica 的权重为 0。每个进程每步读取一段。
 
-| 来源 | 相对采样权重 |
+| 来源 | 采样权重 |
 |---|---|
-| ARKitScenes、ScanNet++、ScanNet | 各 20 |
-| ASE | 60 |
-| Waymo、KITTI-360 | 各 30 |
-| VKITTI2、MatrixCity | 各 30 |
-| DL3DV、TartanAir | 各 27 |
-| WildRGBD | 6 |
+| DL3DV | 1.5 |
+| Waymo、TartanAir | 各 1.0 |
+| ScanNet、ScanNet++ | 各 0.8 |
+| BlendedMVS | 0.7 |
+| ARKitScenes | 0.6 |
+| Spring、WildRGBD | 各 0.4 |
+| VKITTI2 | 0.3 |
+| Unreal4K | 0.1 |
 
-KITTI-360、ASE、MatrixCity 使用米制 RGB-D 导出，根目录提供 `manifest.json` 和按序列保存的 `sequence.json`。MatrixCity 也支持分别放在 `aerial/` 和 `street/` 下的两套导出。KITTI-360 与 MatrixCity 使用正向采样，ASE 允许折返采样。相机姿态使用 OpenCV C2W，深度为相机 Z 方向深度。
+已有训练配置时，将 `DATA_YAML` 指向包含这 11 个数据集路径的 YAML。启动器只读取 `data.<name>.root`，不会修改本分支的采样权重、初始化、输出目录或优化参数。没有现成 YAML 时，可以直接修改两个阶段配置中的路径，并省略 `DATA_YAML`。默认相对路径从仓库根目录解析。
 
 ```bash
-export MIX11_YAML=/path/to/your/finetune_16_mix11.yaml
+export DATA_YAML=/path/to/your/existing_train_config.yaml
 export TEACHER=/path/to/abot_recon.safetensors
 CHECK_DATA=1 bash cluster/launch_train_329m.sh
 ```

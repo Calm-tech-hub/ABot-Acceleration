@@ -7,10 +7,10 @@ from dataclasses import asdict
 import torch
 from torch.utils.data import DataLoader
 
-from .config import DATASET_NAMES, PREPARED_DATASET_NAMES, DataConfig, LoaderConfig
+from .config import DATASET_NAMES, DataConfig, LoaderConfig
 from .datasets import (
     ARKitHR, ARKitScenes, BlendedMVSSeq, DL3DV, DynamicReplica, HyperSimSeq,
-    MVSSynth, PointOdyssey, PreparedDataset, ScanNetPPSeq, Spring,
+    MVSSynth, PointOdyssey, ScanNetPPSeq, Spring,
     ScanNet, TartanAir, TartanGround, UASOL, UnrealStereo4KSeq, VirtualKITTI2,
     Waymo, WildRGBD,
 )
@@ -154,10 +154,7 @@ def build_cut3r_dataloader(config: DataConfig, name: str, *, seed: int) -> DataL
         # Spatial pose-graph sampling has no temporal interval bounds.
         options.pop("min_interval")
         options.pop("max_interval")
-    dataset_class = _CUT3R_DATASETS[name] if name not in PREPARED_DATASET_NAMES else PreparedDataset
-    if name in PREPARED_DATASET_NAMES:
-        options["name"] = name
-    dataset = dataset_class(
+    dataset = _CUT3R_DATASETS[name](
         **options,
         num_views=config.num_frames,
         resolution=(config.width, config.height),
