@@ -162,6 +162,7 @@ def _run_stage0_encoder_align(
     *,
     stage0_steps: int,
     stage0_lr: float,
+    variant: str = "278m",
 ) -> None:
     """Fast multi-GPU 2D Encoder-only distillation on your 11 datasets (~2-3 hours on 4-8x3090)."""
     accelerator.print(f"[Stage 0] Loading frozen 1.0B ViT-L teacher encoder from {cfg.feature_kd_teacher}")
@@ -247,7 +248,7 @@ def _run_stage0_encoder_align(
         model.encoder = raw_enc.cpu()
         out_dir = Path(cfg.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_ckpt = out_dir / "stage0_vitb_278m.pt"
+        out_ckpt = out_dir / f"stage0_vitb_{variant}.pt"
         torch.save(
             {
                 "arch": arch,
@@ -256,8 +257,8 @@ def _run_stage0_encoder_align(
             },
             out_ckpt,
         )
-        (out_dir / "arch_278m.json").write_text(json.dumps(arch, indent=2) + "\n")
-        accelerator.print(f"[Stage 0 DONE] Saved aligned 278M checkpoint -> {out_ckpt}")
+        (out_dir / f"arch_{variant}.json").write_text(json.dumps(arch, indent=2) + "\n")
+        accelerator.print(f"[Stage 0 DONE] Saved aligned {variant} checkpoint -> {out_ckpt}")
 
 
 def _auto_grad_accum(eff_bs: int, world_size: int, batch_size: int = 1) -> int:
@@ -267,11 +268,18 @@ def _auto_grad_accum(eff_bs: int, world_size: int, batch_size: int = 1) -> int:
     return max(1, eff_bs // denom)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, variant: str = "278m") -> None:
+    if variant == "329m":
+        from abot_accel.compression.schur_329m import build_schur_329m
+        builder, label = build_schur_329m, "vitb_39blk_329M"
+    elif variant == "278m":
+        builder, label = build_schur_278m, "vitb_37blk_278M"
+    else:
+        raise ValueError(f"Unknown student {variant}")
+    parser = argparse.ArgumentParser(description=f"Staged ViT-B fine-tuning of {label}")
     parser.add_argument("--config", required=True, help="YAML training config")
-    parser.add_argument("--student-ckpt", required=True, help="Path to vitb_37blk_278m.pt or stage .safetensors")
-    parser.add_argument("--arch", default=None, help="Optional schur_278m_arch.json if --student-ckpt is .safetensors")
+    parser.add_argument("--student-ckpt", required=True, help=f"Path to {label.lower()}.pt or stage .safetensors")
+    parser.add_argument("--arch", default=None, help=f"Use schur_{variant}_arch.json with .safetensors")
     parser.add_argument("--stage", type=int, choices=(0, 1, 2, 3), default=1)
     parser.add_argument("--output-dir", default=None)
     parser.add_argument("--teacher", default=None)
@@ -301,6 +309,17 @@ def main() -> None:
 
     progress("Loading config")
     cfg = load_config(args.config)
+    if variant == "329m" and os.environ.get("MIX11_YAML"):
+        from omegaconf import OmegaConf
+        from abot_recon.training.config import DATASET_NAMES
+        source = OmegaConf.load(os.environ["MIX11_YAML"])
+        for name in DATASET_NAMES:
+            dataset = getattr(cfg.data, name)
+            if dataset.weight > 0:
+                root = OmegaConf.select(source, f"data.{name}.root")
+                if not root:
+                    raise ValueError(f"MIX11_YAML is missing data.{name}.root")
+                dataset.root = str(root)
     if args.output_dir:
         cfg.output_dir = args.output_dir
     if args.teacher:
@@ -364,10 +383,10 @@ def main() -> None:
     if args.arch is not None:
         arch = json.loads(Path(args.arch).read_text())
     else:
-        arch = torch.load(ckpt_path, map_location="cpu", weights_only=False)["arch"]
+        arch = torch.load(ckpt_path, map_location="cpu", weights_only=True)["arch"]
 
-    progress(f"Building vitb_37blk_278M from {ckpt_path}")
-    model = build_schur_278m(
+    progress(f"Building {label} from {ckpt_path}")
+    model = builder(
         arch if args.arch is not None else ckpt_path,
         weights_path=ckpt_path if args.arch is not None else None,
         local_window_frames=cfg.local_window_frames,
@@ -392,6 +411,7 @@ def main() -> None:
             accelerator,
             stage0_steps=int(args.stage0_steps),
             stage0_lr=float(args.stage0_lr),
+            variant=variant,
         )
 
     if cfg.auto_resume and cfg.resume is None:
@@ -404,11 +424,11 @@ def main() -> None:
     output = Path(cfg.output_dir)
     if accelerator.is_main_process:
         output.mkdir(parents=True, exist_ok=True)
-        (output / "arch_278m.json").write_text(json.dumps(arch, indent=2) + "\n")
+        (output / f"arch_{variant}.json").write_text(json.dumps(arch, indent=2) + "\n")
 
     def _save_arch_hook(models, weights, out_dir):
         if accelerator.is_main_process:
-            (Path(out_dir).parent / "arch_278m.json").write_text(json.dumps(arch, indent=2) + "\n")
+            (Path(out_dir).parent / f"arch_{variant}.json").write_text(json.dumps(arch, indent=2) + "\n")
 
     accelerator.register_save_state_pre_hook(_save_arch_hook)
 
@@ -421,7 +441,7 @@ def main() -> None:
     )
 
     accelerator.print(
-        f"[vitb_37blk_278M] Stage {args.stage} | world_size={accelerator.num_processes} | "
+        f"[{label}] Stage {args.stage} | world_size={accelerator.num_processes} | "
         f"ga={cfg.gradient_accumulation_steps} (eff_bs={accelerator.num_processes * cfg.gradient_accumulation_steps}) | "
         f"T={cfg.data.num_frames} | lr={cfg.learning_rate:.2e} | comp/bridge_lr={comp_lr:.2e} | "
         f"enc_lr={args.encoder_lr if args.stage == 2 else 0.0:.2e}"

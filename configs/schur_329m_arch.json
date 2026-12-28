@@ -1,0 +1,105 @@
+{
+  "format_version": 1,
+  "name": "Sframe_rot80",
+  "encoder_type": "dinov2_vitb14_reg_bridged",
+  "encoder_use_registers": true,
+  "bb_cuts": [
+    [
+      5,
+      6
+    ],
+    [
+      8,
+      21
+    ]
+  ],
+  "patch_start": 5,
+  "removed_decoders": {
+    "point_dec": [
+      2,
+      3,
+      4
+    ],
+    "camera_dec": [
+      1
+    ],
+    "conf_dec": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "mlp_widths": {
+    "backbone.00": 896,
+    "backbone.01": 896,
+    "backbone.02": 896,
+    "backbone.03": 768,
+    "backbone.04": 1280,
+    "backbone.07": 2176,
+    "backbone.22": 4096,
+    "backbone.23": 3328,
+    "backbone.24": 4096,
+    "backbone.25": 2560,
+    "backbone.26": 4096,
+    "backbone.27": 3456,
+    "backbone.28": 4096,
+    "backbone.29": 4096,
+    "backbone.30": 4096,
+    "backbone.31": 2432,
+    "backbone.32": 4096,
+    "backbone.33": 1920,
+    "backbone.34": 4096,
+    "backbone.35": 896,
+    "point_dec.00": 768,
+    "point_dec.01": 768,
+    "camera_dec.00": 3584,
+    "camera_dec.02": 768,
+    "camera_dec.03": 768,
+    "camera_dec.04": 768,
+    "conf_dec.00": 384
+  },
+  "attn_heads": {
+    "backbone.00": 12,
+    "backbone.01": 16,
+    "backbone.02": 8,
+    "backbone.03": 16,
+    "backbone.04": 8,
+    "backbone.07": 16,
+    "backbone.22": 12,
+    "backbone.23": 16,
+    "backbone.24": 10,
+    "backbone.25": 16,
+    "backbone.26": 12,
+    "backbone.27": 16,
+    "backbone.28": 16,
+    "backbone.29": 16,
+    "backbone.30": 16,
+    "backbone.31": 16,
+    "backbone.32": 16,
+    "backbone.33": 16,
+    "backbone.34": 16,
+    "backbone.35": 16,
+    "point_dec.00": 10,
+    "point_dec.01": 12,
+    "camera_dec.00": 16,
+    "camera_dec.02": 12,
+    "camera_dec.03": 16,
+    "camera_dec.04": 16,
+    "conf_dec.00": 4
+  },
+  "encoder_widths": [
+    1152,
+    1408,
+    1920,
+    1920,
+    2688,
+    2688,
+    2688,
+    1664,
+    1920,
+    1664,
+    1152,
+    1152
+  ]
+}

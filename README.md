@@ -1,5 +1,7 @@
 # ABot-Acceleration
 
+**[原版 329M 初始化与 mix11 训练指南](docs/SCHUR_329M.md)** · [下载权重](https://github.com/Calm-tech-hub/ABot-Acceleration/releases/tag/schur-vitb-329m-weights-v1)
+
 ABot-Recon 的**删层＋线性补偿**正式推理代码。工程优化作为独立后端开启，两者共用原版权重、删层配置、补偿矩阵和输入预处理。
 
 ## 目录

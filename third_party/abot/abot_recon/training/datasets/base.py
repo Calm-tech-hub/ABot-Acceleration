@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 from pathlib import Path
+from zipfile import BadZipFile
 
 import numpy as np
 import PIL.Image
@@ -374,7 +375,7 @@ class MultiViewDataset(Dataset):
                         }
                     )
                 return output
-            except (OSError, ValueError, KeyError, RuntimeError) as error:
+            except (OSError, ValueError, KeyError, RuntimeError, BadZipFile) as error:
                 if attempt + 1 == self.max_refetch:
                     raise RuntimeError(
                         f"Failed to load {self.dataset_name} sample {original} after "

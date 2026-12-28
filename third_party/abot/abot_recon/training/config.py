@@ -41,6 +41,15 @@ class SequenceConfig(LoaderConfig):
 
 
 @dataclass
+class PreparedSequenceConfig(LoaderConfig):
+    """Metric RGB-D manifest exports used by Acc-Recon3R's tmp branch."""
+    weight: float = 0.0
+    sampling: str = "fixed"
+    allow_repeat: bool = False
+    max_refetch: int = 15
+
+
+@dataclass
 class ARKitHRConfig(SequenceConfig):
     timestamp_gap_threshold: float = 1.0
     forward_only: bool = False
@@ -125,12 +134,14 @@ class UnrealStereo4KConfig(SequenceConfig):
     sequence_scene_retries: int = 18
 
 
+PREPARED_DATASET_NAMES = ("kitti360", "ase", "matrixcity")
+
 DATASET_NAMES = (
     "dl3dv", "tartanground", "tartanair", "pointodyssey", "spring", "mvs_synth",
     "dynamic_replica", "uasol", "arkit_hr", "wildrgbd", "unreal4k_seq",
     "scannet", "waymo", "vkitti2",
     "hypersim_seq", "blendedmvs_seq", "arkit", "scannetpp_seq",
-)
+) + PREPARED_DATASET_NAMES
 
 
 @dataclass
@@ -191,6 +202,17 @@ class DataConfig:
         default_factory=lambda: ARKitConfig(allow_repeat=True, max_interval=1, z_far=80.0)
     )
     scannetpp_seq: ScanNetPPSeqConfig = field(default_factory=ScanNetPPSeqConfig)
+    kitti360: PreparedSequenceConfig = field(
+        default_factory=lambda: PreparedSequenceConfig(min_interval=2, max_interval=6)
+    )
+    ase: PreparedSequenceConfig = field(
+        default_factory=lambda: PreparedSequenceConfig(
+            sampling="foldback", min_interval=1, max_interval=2, allow_repeat=True
+        )
+    )
+    matrixcity: PreparedSequenceConfig = field(
+        default_factory=lambda: PreparedSequenceConfig(max_interval=1)
+    )
 
 
 @dataclass
@@ -331,6 +353,13 @@ def load_config(path: str | Path) -> TrainConfig:
             raise ValueError(f"data.{name}.root is required when weight > 0")
         if item.min_interval < 1 or item.max_interval < item.min_interval:
             raise ValueError(f"invalid interval bounds for data.{name}")
+        if name in PREPARED_DATASET_NAMES:
+            if item.max_refetch < 1:
+                raise ValueError(f"data.{name}.max_refetch must be positive")
+            if item.sampling not in {"fixed", "foldback"}:
+                raise ValueError(f"data.{name}.sampling must be fixed or foldback")
+            if item.sampling == "fixed" and item.allow_repeat:
+                raise ValueError(f"data.{name}: fixed sampling requires allow_repeat=false")
     if not any(getattr(cfg.data, name).weight > 0 for name in DATASET_NAMES):
         raise ValueError("At least one training dataset must have weight > 0")
     if cfg.validation_enabled and not cfg.data.tartanground.root:

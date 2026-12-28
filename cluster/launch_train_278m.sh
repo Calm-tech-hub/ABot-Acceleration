@@ -34,6 +34,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+STUDENT_VARIANT="${STUDENT_VARIANT:-278m}"
 STAGE="${STAGE:-1}"
 NGPUS="${NGPUS:-4}"
 GPU_IDS="${GPU_IDS:-}"
@@ -80,11 +81,11 @@ cd "${REPO_ROOT}"
 
 if [[ "${CHECK_DATA}" == "1" ]]; then
   echo "[CHECK_DATA] Verifying one batch per active dataset (CPU only)..."
-  exec "${PYTHON_BIN}" "${REPO_ROOT}/train_278m.py" "${EXTRA_ARGS[@]}" --check-data
+  exec "${PYTHON_BIN}" "${REPO_ROOT}/train_${STUDENT_VARIANT}.py" "${EXTRA_ARGS[@]}" --check-data "$@"
 fi
 
 echo "================================================================"
-echo "Launching ABot-Recon vitb_37blk_278M (37L, 277.8M) Stage ${STAGE}"
+echo "Launching ABot-Recon ${STUDENT_VARIANT} Stage ${STAGE}"
 echo "  NGPUS=${NGPUS} | CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-all}"
 echo "  EFF_BS=${EFF_BS} | NUM_FRAMES=${NUM_FRAMES:-yaml-default}"
 echo "  CONFIG=${CONFIG}"
@@ -95,5 +96,5 @@ exec "${PYTHON_BIN}" -m torch.distributed.run \
   --standalone \
   --nproc_per_node="${NGPUS}" \
   --master_port="${MASTER_PORT}" \
-  "${REPO_ROOT}/train_278m.py" \
+  "${REPO_ROOT}/train_${STUDENT_VARIANT}.py" \
   "${EXTRA_ARGS[@]}" "$@"
