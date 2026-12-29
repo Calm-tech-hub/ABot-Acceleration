@@ -368,7 +368,14 @@ class SaladDescriptorWorker:
         image = image.detach().cpu()
         if image.ndim != 5 or image.shape[:2] != (1, 1):
             raise ValueError(f"descriptor worker expects [1,1,3,H,W], got {image.shape}")
-        self.queue.put(image)
+        # A missing model or a worker OOM can otherwise block a full queue forever.
+        while self.error is None:
+            try:
+                self.queue.put(image, timeout=0.5)
+                return
+            except queue.Full:
+                continue
+        raise RuntimeError("SALAD descriptor worker failed") from self.error
 
     def _process(self, model: torch.nn.Module, tensors: list[torch.Tensor]) -> None:
         started = time.perf_counter()

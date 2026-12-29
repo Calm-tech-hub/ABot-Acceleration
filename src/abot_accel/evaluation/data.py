@@ -6,9 +6,13 @@ VBR_SCENES = ('campus_train0', 'campus_train1', 'ciampino_train1',
               'colosseo_train0', 'diag_train0', 'pincio_train0', 'spagna_train0')
 
 
-def scenes(dataset, root):
+def scenes(dataset, root, *, scene=None):
     root = Path(root)
     names = [f'{i:02d}' for i in range(11)] if dataset == 'kitti' else [s + '_processed_aligned' for s in VBR_SCENES]
+    if scene is not None:
+        if scene not in names:
+            raise ValueError(f"Unknown {dataset} scene {scene!r}. Expected one of {names}")
+        names = [scene]
     records = []
     for name in names:
         if dataset == 'kitti':
